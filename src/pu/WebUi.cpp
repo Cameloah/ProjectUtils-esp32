@@ -598,9 +598,10 @@ void WebUi::registerRoutes() {
     });
 
     server_.onNotFound([this](AsyncWebServerRequest* request) {
-        if (wifi_->portalActive()) {
-            // While the setup access point is open every unknown URL leads to the settings
-            // page, which is what makes phones and laptops show the captive portal.
+        if (arrivedViaAp(request)) {
+            // On the setup access point every unknown URL leads to the settings page,
+            // which makes phones and laptops show the captive portal. Requests arriving
+            // over the home network (access point mode "Always") are not redirected there.
             request->redirect("http://" + WiFi.softAPIP().toString() + "/settings");
         } else if (request->url() == "/") {
             request->redirect("/info"); // the project defined no start page

@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.4.1
+
+### Fixed
+
+- While the setup access point was open, every unknown address was redirected to
+  `http://192.168.4.1/settings`, also for requests arriving over the home network. With
+  `ApMode::Always` (or during the grace period of `OnFailure`), the device was therefore not
+  reachable at `http://<ip>/` from the home network. Only requests arriving through the access
+  point are redirected now; over the home network `/` shows the device info, other unknown
+  addresses a 404 as usual.
+
 ## 2.4.0
 
 ### Added

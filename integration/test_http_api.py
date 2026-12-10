@@ -69,7 +69,9 @@ def test_project_route_registered_by_the_example(device):
     assert response.text == "Hello from " + device.status()["deviceName"]
 
 
-def test_unknown_url_is_404_when_not_in_setup_mode(device):
+def test_unknown_url_is_404_over_the_home_network(device):
+    # Only requests arriving through the setup access point are sent to its settings page, also
+    # while the access point is open next to the WiFi connection (access point mode "Always").
     response = device.get("/definitely-not-here", allow_redirects=False)
     assert response.status_code == 404
 
