@@ -14,6 +14,7 @@ def home(device):
     yield page
     page.act("Motor", "release")  # leave lamp and motor off for the next test
     page.act("Stop everything", "click")
+    page.act("Show details", "set", "false")
 
 
 def test_layout_lists_the_widgets_in_declared_order(home):
@@ -21,8 +22,9 @@ def test_layout_lists_the_widgets_in_declared_order(home):
     kinds = [widget["kind"] for widget in home.layout["widgets"]]
     assert kinds == [
         "section", "text", "password", "number", "slider", "toggle", "select",
-        "section", "toggle", "slider", "hold", "button", "button",
+        "section", "toggle", "slider", "hold", "button", "button", "toggle",
         "section", "value", "value", "value", "indicator", "indicator",
+        "section", "note", "note", "button",
     ]  # fmt: skip
     interval = home.layout["widgets"][home.index("Interval")]
     assert interval == {
@@ -153,3 +155,55 @@ def test_password_input_is_stored_but_never_sent_back(device, home):
     finally:
         home.act("API key", "set", "")
     assert home.value("API key") is False
+
+
+def _state(home):
+    return home.device.json(f"/api/pu/page/values?path={home.path}")
+
+
+def _wait_until(home, check, timeout: float = 3):
+    deadline = time.monotonic() + timeout
+    while not check(_state(home)):
+        assert time.monotonic() < deadline, f"state not reached: {_state(home)}"
+        time.sleep(0.1)
+
+
+def test_hidden_section_refuses_its_elements(home):
+    details = home.index("Details", kind="section")
+    count = home.index("Count while the lamp is on")
+    assert home.act("Show details", "set", "false").status_code == 200
+    _wait_until(home, lambda state: details in state["hidden"])
+    assert home.act("Lamp", "set", "true", kind="toggle").status_code == 200
+    assert home.act("Count while the lamp is on", "click").status_code == 409
+    assert home.act("Show details", "set", "true").status_code == 200
+    _wait_until(
+        home, lambda state: details not in state["hidden"] and count not in state["disabled"]
+    )
+    assert home.act("Count while the lamp is on", "click").status_code == 200
+
+
+def test_disabled_button_is_refused_until_enabled(home):
+    count = home.index("Count while the lamp is on")
+    assert home.act("Show details", "set", "true").status_code == 200
+    assert home.act("Lamp", "set", "false", kind="toggle").status_code == 200
+    _wait_until(home, lambda state: count in state["disabled"])
+    before = int(home.value("Clicks"))
+    assert home.act("Count while the lamp is on", "click").status_code == 409
+    assert home.act("Lamp", "set", "true", kind="toggle").status_code == 200
+    _wait_until(home, lambda state: count not in state["disabled"])
+    assert home.act("Count while the lamp is on", "click").status_code == 200
+    assert home.wait_for("Clicks", str(before + 1)) == str(before + 1)
+
+
+def test_notes_show_live_text_and_follow_their_condition(home):
+    notes = [i for i, widget in enumerate(home.layout["widgets"]) if widget["kind"] == "note"]
+    live, hint = notes
+    assert home.layout["widgets"][live] == {"kind": "note", "label": ""}
+    assert home.act("Lamp", "set", "false", kind="toggle").status_code == 200
+    _wait_until(home, lambda state: hint not in state["hidden"])
+    assert _state(home)["values"][live].startswith("Clicks so far: ")
+    assert _state(home)["values"][live].endswith("\nThe lamp is off.")
+    assert _state(home)["values"][hint] == "Switch the lamp on to count here."
+    assert home.act("Lamp", "set", "true", kind="toggle").status_code == 200
+    _wait_until(home, lambda state: hint in state["hidden"])
+    assert _state(home)["values"][live].endswith("\nThe lamp is on.")

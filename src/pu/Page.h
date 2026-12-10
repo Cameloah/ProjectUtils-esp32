@@ -34,6 +34,11 @@ class Widget {
     /// For things that must work while loop() is busy, such as an emergency stop. The callback
     /// must be short and safe to run next to loop().
     Widget& immediate();
+    /// Shown only while `condition` returns true. On a section: the whole section.
+    Widget& visibleWhen(std::function<bool()> condition);
+    /// Usable only while `condition` returns true; otherwise greyed out, and the device refuses
+    /// its actions. On a section: every element of the section.
+    Widget& enabledWhen(std::function<bool()> condition);
 
   private:
     friend class Page;
@@ -49,6 +54,7 @@ class Widget {
         HoldButton,
         Value,
         Indicator,
+        Note,
     };
 
     Kind kind_ = Kind::Section;
@@ -74,11 +80,15 @@ class Widget {
     std::function<void()> onClick_;
     std::function<void(bool)> onHold_;
     std::function<void()> onChange_;
+    std::function<bool()> visibleWhen_;
+    std::function<bool()> enabledWhen_;
 
     // Latest values taken from the getters by Page::loop(), served to the browser.
     double numberSample_ = 0.0;
     bool boolSample_ = false;
     String textSample_;
+    bool visibleSample_ = true;
+    bool enabledSample_ = true;
     HoldState hold_;
 };
 
@@ -127,6 +137,11 @@ class Page {
     }
     /// Status light that is lit while `getter` returns true.
     Widget& indicator(const char* label, std::function<bool()> getter);
+    /// Paragraph over the full width, such as instructions. `getter` is read like a live value;
+    /// '\n' starts a new line. Buttons declared right after it share its box.
+    Widget& note(std::function<String()> getter);
+    /// Paragraph with fixed text.
+    Widget& note(const char* text);
 
     const String& path() const { return path_; }
     const String& title() const { return title_; }
@@ -135,7 +150,8 @@ class Page {
     void loop();
     /// {"title": ..., "widgets": [...], "values": [...]}
     String layoutJson();
-    /// {"values": [...]}, one entry per widget, null where a widget has no value.
+    /// {"values": [...], "hidden": [...], "disabled": [...]}: one value per widget (null where a
+    /// widget has no value), and the positions of the widgets hidden or disabled right now.
     String valuesJson();
     /// Applies a browser action. Returns the HTTP status and fills `message` on failure.
     int handleAction(size_t index, const String& action, const String* value, String& message);
@@ -164,8 +180,14 @@ class Page {
     int setValue(size_t index, const String& text, String& message);
     int setNumber(size_t index, const String& text, String& message);
     int emit(size_t index, EventType type, double number, String& message);
-    void dispatch(const Event& event);
+    void dispatch(const Event& event, bool fromLoop);
     void sample();
+    /// Position of the section `index` belongs to (itself for a section), or -1.
+    int sectionOf(size_t index) const;
+    /// Whether the widget may be used, from the latest samples (caller holds mutex_).
+    bool availableSampled(size_t index) const;
+    /// Whether the widget may be used, asking the conditions directly (from loop() only).
+    bool availableNow(size_t index) const;
 
     String path_;
     String title_;

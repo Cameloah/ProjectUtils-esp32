@@ -118,6 +118,8 @@ body.fill .content { flex: 1; min-height: 0; }
 .card { padding: 16px; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; padding: 12px 16px; min-height: 56px; }
 .row + .row, .row + details, details + .row, .row + .actions, .actions + .row { border-top: 1px solid var(--line); }
+.panel > .first-visible { border-top: 0; }
+.row.note p { flex: 1 1 100%; margin: 0; line-height: 1.5; white-space: pre-line; }
 .row > .label { flex: 1 1 6rem; min-width: 0; }
 .row small { display: block; color: var(--muted); font-size: 12.5px; }
 .control { position: relative; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
@@ -981,6 +983,7 @@ static const char kWebPageHtml[] PROGMEM = R"PUWEB(<!DOCTYPE html>
   const path = location.pathname;
   const content = document.getElementById("content");
   const updaters = []; // per widget: function(value) that shows a value coming from the device
+  const elements = []; // per widget: its element (for a section: the whole group), to hide or disable it
   const fail = (error) => pu.toast(error.message, true);
 
   function send(index, action, value) {
@@ -1120,6 +1123,11 @@ static const char kWebPageHtml[] PROGMEM = R"PUWEB(<!DOCTYPE html>
       updaters[index] = (value) => { shown.textContent = value; };
       return ["tile", pu.el("div", { className: "tile" }, pu.el("span", { className: "label" }, widget.label), strong)];
     },
+    note(widget, index) {
+      const text = pu.el("p");
+      updaters[index] = (value) => { text.textContent = value; };
+      return ["row", pu.el("div", { className: "row note" }, text)];
+    },
     indicator(widget, index) {
       const lamp = pu.el("div", { className: "lamp" }, "Off");
       updaters[index] = (value) => {
@@ -1146,6 +1154,7 @@ static const char kWebPageHtml[] PROGMEM = R"PUWEB(<!DOCTYPE html>
     page.widgets.forEach((widget, index) => {
       if (widget.kind === "section") {
         startGroup(widget.label);
+        elements[index] = group;
         return;
       }
       const build = builders[widget.kind];
@@ -1156,6 +1165,7 @@ static const char kWebPageHtml[] PROGMEM = R"PUWEB(<!DOCTYPE html>
         startGroup("");
       }
       const [place, element] = build(widget, index);
+      elements[index] = element;
       const wanted = place === "tile" ? "tiles" : "panel";
       if (kind !== wanted) {
         container = pu.el("div", { className: wanted });
@@ -1173,22 +1183,66 @@ static const char kWebPageHtml[] PROGMEM = R"PUWEB(<!DOCTYPE html>
     });
   }
 
-  function showValues(values) {
-    values.forEach((value, index) => {
+  // Hides and disables widgets as the device reports, then hides boxes and sections that have
+  // nothing visible left. Disabling a section disables everything in it.
+  function showState(hidden, disabled) {
+    const hide = new Set(hidden || []);
+    const off = new Set(disabled || []);
+    let sectionOff = false;
+    elements.forEach((element, index) => {
+      if (!element) {
+        return;
+      }
+      const isSection = element.classList.contains("group");
+      if (isSection) {
+        sectionOff = off.has(index);
+        element.dataset.hiddenBySelf = hide.has(index) ? "1" : "";
+      } else {
+        element.hidden = hide.has(index);
+      }
+      if (!isSection) {
+        element.querySelectorAll("input, select, button").forEach((control) => {
+          control.disabled = sectionOff || off.has(index);
+        });
+        if (element.matches("button")) {
+          element.disabled = sectionOff || off.has(index);
+        }
+      }
+    });
+    const anyVisible = (box) => Array.from(box.children).some((child) => !child.hidden);
+    content.querySelectorAll(".actions").forEach((box) => { box.hidden = !anyVisible(box); });
+    content.querySelectorAll(".panel, .tiles").forEach((box) => {
+      box.hidden = !anyVisible(box);
+      // the first visible row of a panel gets no dividing line above it
+      Array.from(box.children).forEach((child) => child.classList.remove("first-visible"));
+      const first = Array.from(box.children).find((child) => !child.hidden);
+      if (first) {
+        first.classList.add("first-visible");
+      }
+    });
+    content.querySelectorAll(".group").forEach((group) => {
+      const boxes = Array.from(group.children).filter((child) => !child.classList.contains("eyebrow"));
+      group.hidden = group.dataset.hiddenBySelf === "1" || (boxes.length > 0 && !boxes.some((box) => !box.hidden));
+    });
+  }
+
+  function showValues(result) {
+    result.values.forEach((value, index) => {
       if (updaters[index] && value !== null) {
         updaters[index](value);
       }
     });
+    showState(result.hidden, result.disabled);
   }
 
   pu.get("/api/pu/page?path=" + encodeURIComponent(path)).then((page) => {
     document.title = page.title;
     document.getElementById("title").textContent = page.title;
     render(page);
-    showValues(page.values);
+    showValues(page);
     setInterval(() => {
       pu.get("/api/pu/page/values?path=" + encodeURIComponent(path))
-        .then((result) => showValues(result.values)).catch(() => {});
+        .then(showValues).catch(() => {});
     }, 1000);
   }).catch(fail);
 </script>

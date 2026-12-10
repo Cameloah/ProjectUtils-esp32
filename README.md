@@ -34,7 +34,7 @@ Add the library to your project's `platformio.ini`. Its dependencies are install
 platform = espressif32
 board = esp32dev
 framework = arduino
-lib_deps = https://github.com/Cameloah/ProjectUtils-esp32.git#v2.4.1
+lib_deps = https://github.com/Cameloah/ProjectUtils-esp32.git#v2.5.0
 ; TLS, web server and web console need more room than the default app partition offers
 board_build.partitions = min_spiffs.csv
 ```
@@ -192,9 +192,24 @@ void buildHomePage() {
 | `holdButton(label, onHold)` | `onHold(true)` when pressed, `onHold(false)` when released, and also if the browser stops responding for a second (closed tab, lost WiFi) |
 | `value(label, getter)` | Live number or text, refreshed about once a second |
 | `indicator(label, getter)` | Status light, lit while `getter` returns true |
+| `note(getter)`, `note("text")` | Paragraph over the full width, such as instructions; `\n` starts a new line. Buttons declared right after it share its box |
 
 Details chain onto any element: `.unit("L")`, `.min()`, `.max()`, `.step()`, `.decimals()`,
 `.color(pu::Color::Red)`, `.onChange(callback)`.
+
+Elements can depend on the state of your program. `.visibleWhen(condition)` shows an element
+only while `condition` returns true, `.enabledWhen(condition)` greys it out otherwise. On a
+`section` they apply to everything in it. The device refuses actions on elements that are
+hidden or disabled, and checks the condition again right before running a callback, so a click
+on an outdated page cannot trigger anything. Letting go of a hold button always works. This
+makes step-by-step flows possible, for example a calibration:
+
+```cpp
+home.section("Calibration").visibleWhen([]() { return step != Step::Idle; });
+home.note([]() { return instructionFor(step); });
+home.button("Measure", measure).enabledWhen([]() { return step == Step::Waiting; });
+home.button("Save", save).visibleWhen([]() { return step == Step::Done; });
+```
 
 Your callbacks and getters run from `ProjectUtils.loop()`, so they may use anything your
 `loop()` uses. The consequence: while `loop()` is blocked (a long `delay()`), buttons wait.
@@ -398,8 +413,8 @@ Used by the pages; requires the admin password if one is set.
 | `POST /api/pu/update/install` | Install `version=vX.Y.Z`, or the latest if omitted |
 | `POST /api/pu/restart` | Restart the device |
 | `POST /api/pu/factory-reset` | `confirm` = the device name. Erases all stored values and restarts |
-| `GET /api/pu/page?path=/`, `GET /api/pu/page/values?path=/` | Layout and current values of a page declared in C++ |
-| `POST /api/pu/page/widget` | `path`, `widget` (position), `action` (`set`, `click`, `press`, `hold`, `release`), `value` |
+| `GET /api/pu/page?path=/`, `GET /api/pu/page/values?path=/` | Layout and current values of a page declared in C++, with the positions of the elements hidden (`hidden`) or disabled (`disabled`) right now |
+| `POST /api/pu/page/widget` | `path`, `widget` (position), `action` (`set`, `click`, `press`, `hold`, `release`), `value`. 409 while the element is hidden or disabled |
 | `GET /api/pu/memory` | All areas and entries with type, value, default, stored/defined (no secret values) |
 | `POST /api/pu/memory/set` | `area`, `key`, `value` |
 | `POST /api/pu/memory/reset` | `area`, `key`: back to the default, or deleted if the firmware does not define it |
