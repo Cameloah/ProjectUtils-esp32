@@ -137,6 +137,25 @@ def test_home_hold_button_runs_only_while_pressed(page):
     assert page.problems == []
 
 
+def test_home_details_appear_and_their_button_unlocks_with_the_lamp(page):
+    page.goto("/")
+    page.locator(".eyebrow", has_text="Live values").wait_for()
+    details = page.locator(".group", has=page.locator(".eyebrow", has_text="Details"))
+    count = page.locator("button:has-text('Count while the lamp is on')")
+    page.wait_for_function("el => el.hidden", arg=details.element_handle())
+    row(page, "Show details").locator(".switch").click()
+    page.wait_for_function("el => !el.hidden", arg=details.element_handle())
+    assert "Clicks so far" in details.locator(".note p").first.inner_text()
+    assert count.is_disabled()
+    row(page, "Lamp").locator(".switch").click()
+    page.wait_for_function("el => !el.disabled", arg=count.element_handle())
+    assert not details.locator(".note", has_text="Switch the lamp on").is_visible()
+    page.click("button:has-text('Stop everything')")
+    row(page, "Show details").locator(".switch").click()
+    page.wait_for_function("el => el.hidden", arg=details.element_handle())
+    assert page.problems == []
+
+
 def test_home_number_input_is_saved_and_rejects_bad_values(page, device):
     from device import HomePage
 

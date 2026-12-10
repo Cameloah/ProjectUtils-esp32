@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.5.0
+
+### Added
+
+- `Page::note(getter)` and `Page::note("text")`: a paragraph over the full width with live or
+  fixed text, for instructions and messages. A text in a `value()` tile is set in large
+  monospace and gets cramped as soon as it is longer than a few words.
+- `.visibleWhen(condition)` and `.enabledWhen(condition)` on any element: shown, or usable,
+  only while the condition holds. On a section they apply to everything in it. Boxes and
+  sections with nothing visible left are hidden. The device refuses actions on hidden or
+  disabled elements with 409 and checks the condition again right before running a callback;
+  letting go of a hold button is never refused.
+- `/api/pu/page` and `/api/pu/page/values` list the hidden and disabled elements (`hidden`,
+  `disabled`).
+- The example's home page has a "Details" section using both.
+
 ## 2.4.1
 
 ### Fixed

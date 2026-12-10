@@ -18,6 +18,7 @@ bool lampOn = false;
 bool motorRunning = false;
 int clicks = 0;
 double volume = 30;
+bool showDetails = false;
 
 // A page written by hand. The two /pu/ files give it the shared style and the menu.
 const char kAboutHtml[] = R"HTML(<!DOCTYPE html>
@@ -70,6 +71,7 @@ void buildHomePage() {
                 })
         .color(pu::Color::Red)
         .immediate();
+    home.toggle("Show details", []() { return showDetails; }, [](bool on) { showDetails = on; });
 
     home.section("Live values");
     home.value("Clicks", []() { return clicks; }).decimals(0);
@@ -77,6 +79,16 @@ void buildHomePage() {
     home.value("Greeting", []() { return appSettings.getString("greeting"); });
     home.indicator("Motor running", []() { return motorRunning; });
     home.indicator("Lamp", []() { return lampOn; }).color(pu::Color::Orange);
+
+    // Elements can depend on the state: shown, or usable, only while a condition holds
+    home.section("Details").visibleWhen([]() { return showDetails; });
+    home.note([]() {
+        return "Clicks so far: " + String(clicks) + "\nThe lamp is " + (lampOn ? "on." : "off.");
+    });
+    home.note("Switch the lamp on to count here.").visibleWhen([]() { return !lampOn; });
+    home.button("Count while the lamp is on", []() { ++clicks; }).enabledWhen([]() {
+        return lampOn;
+    });
 }
 
 void setup() {

@@ -71,6 +71,16 @@ Widget& Widget::immediate() {
     return *this;
 }
 
+Widget& Widget::visibleWhen(std::function<bool()> condition) {
+    visibleWhen_ = std::move(condition);
+    return *this;
+}
+
+Widget& Widget::enabledWhen(std::function<bool()> condition) {
+    enabledWhen_ = std::move(condition);
+    return *this;
+}
+
 // ---------- Page: building ----------
 
 Page::Page(String path, String title) : path_(std::move(path)), title_(std::move(title)) {}
@@ -177,10 +187,54 @@ Widget& Page::indicator(const char* label, std::function<bool()> getter) {
     return widget;
 }
 
+Widget& Page::note(std::function<String()> getter) {
+    Widget& widget = add(Widget::Kind::Note, "");
+    widget.getText_ = std::move(getter);
+    return widget;
+}
+
+Widget& Page::note(const char* text) {
+    Widget& widget = add(Widget::Kind::Note, "");
+    widget.textSample_ = text;
+    return widget;
+}
+
 // ---------- Page: running ----------
 
-void Page::dispatch(const Event& event) {
+int Page::sectionOf(size_t index) const {
+    for (size_t position = index + 1; position-- > 0;) {
+        if (widgets_[position].kind_ == Widget::Kind::Section) {
+            return static_cast<int>(position);
+        }
+    }
+    return -1;
+}
+
+bool Page::availableSampled(size_t index) const {
+    const Widget& widget = widgets_[index];
+    if (!widget.visibleSample_ || !widget.enabledSample_) {
+        return false;
+    }
+    const int section = sectionOf(index);
+    return section < 0 || (widgets_[section].visibleSample_ && widgets_[section].enabledSample_);
+}
+
+bool Page::availableNow(size_t index) const {
+    const auto allows = [](const Widget& widget) {
+        return (!widget.visibleWhen_ || widget.visibleWhen_()) &&
+               (!widget.enabledWhen_ || widget.enabledWhen_());
+    };
+    const int section = sectionOf(index);
+    return allows(widgets_[index]) && (section < 0 || allows(widgets_[section]));
+}
+
+void Page::dispatch(const Event& event, bool fromLoop) {
     const Widget& widget = widgets_[event.index];
+    // The browser may show an outdated page: check the conditions again right before running
+    // the callback. Letting go of a hold button is never refused.
+    if (fromLoop && event.type != EventType::HoldEnd && !availableNow(event.index)) {
+        return;
+    }
     switch (event.type) {
     case EventType::Click:
         if (widget.onClick_) {
@@ -216,7 +270,7 @@ void Page::dispatch(const Event& event) {
 int Page::emit(size_t index, EventType type, double number, String& message) {
     const Event event = {index, type, number};
     if (widgets_[index].immediate_) {
-        dispatch(event);
+        dispatch(event, false); // conditions were checked against the samples in handleAction()
         return 200;
     }
     std::lock_guard<std::mutex> lock(mutex_);
@@ -244,6 +298,13 @@ void Page::sample() {
             std::lock_guard<std::mutex> lock(mutex_);
             widget.textSample_ = std::move(value);
         }
+        if (widget.visibleWhen_ || widget.enabledWhen_) {
+            const bool visible = !widget.visibleWhen_ || widget.visibleWhen_();
+            const bool enabled = !widget.enabledWhen_ || widget.enabledWhen_();
+            std::lock_guard<std::mutex> lock(mutex_);
+            widget.visibleSample_ = visible;
+            widget.enabledSample_ = enabled;
+        }
     }
 }
 
@@ -260,7 +321,7 @@ void Page::loop() {
         }
     }
     for (const Event& event : pending) {
-        dispatch(event);
+        dispatch(event, true);
     }
     if (lastSampleMs_ == 0 || now - lastSampleMs_ >= kSampleIntervalMs || !pending.empty()) {
         lastSampleMs_ = now == 0 ? 1 : now;
@@ -379,6 +440,14 @@ int Page::handleAction(size_t index, const String& action, const String* value, 
         return 404;
     }
     Widget& widget = widgets_[index];
+    const bool releasing = widget.kind_ == Widget::Kind::HoldButton && action == "release";
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!releasing && !availableSampled(index)) {
+            message = "not available right now";
+            return 409;
+        }
+    }
 
     if (action == "set") {
         if (value == nullptr) {
@@ -470,9 +539,25 @@ String Page::valuesJson() {
         case Widget::Kind::Indicator:
             values.add(widget.boolSample_);
             break;
+        case Widget::Kind::Note:
+            values.add(widget.textSample_);
+            break;
         default:
             values.add(nullptr);
             break;
+        }
+    }
+    JsonArray hidden = doc["hidden"].to<JsonArray>();
+    JsonArray disabled = doc["disabled"].to<JsonArray>();
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        for (size_t index = 0; index < widgets_.size(); ++index) {
+            if (!widgets_[index].visibleSample_) {
+                hidden.add(index);
+            }
+            if (!widgets_[index].enabledSample_) {
+                disabled.add(index);
+            }
         }
     }
     String body;
@@ -481,9 +566,9 @@ String Page::valuesJson() {
 }
 
 String Page::layoutJson() {
-    static const char* const kKindNames[] = {"section", "number", "text",     "password",
-                                             "toggle",  "slider", "select",   "button",
-                                             "hold",    "value",  "indicator"};
+    static const char* const kKindNames[] = {"section", "number", "text",      "password",
+                                             "toggle",  "slider", "select",    "button",
+                                             "hold",    "value",  "indicator", "note"};
     JsonDocument doc;
     doc["title"] = title_;
     JsonArray widgets = doc["widgets"].to<JsonArray>();
@@ -517,6 +602,8 @@ String Page::layoutJson() {
     JsonDocument values;
     deserializeJson(values, valuesJson());
     doc["values"] = values["values"];
+    doc["hidden"] = values["hidden"];
+    doc["disabled"] = values["disabled"];
     String body;
     serializeJson(doc, body);
     return body;
