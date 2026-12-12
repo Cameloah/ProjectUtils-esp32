@@ -57,6 +57,8 @@ def test_device_info_is_plausible(device):
     assert info["flashSize"] >= 4 * 1024 * 1024
     assert info["resetReason"]
     assert info["time"].startswith("20")
+    if info["chip"] != "ESP32":
+        assert 0 < info["temperatureC"] < 110
 
     time.sleep(1.2)
     assert device.json("/api/pu/info")["uptimeSeconds"] > info["uptimeSeconds"]

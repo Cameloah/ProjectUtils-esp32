@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.6.0
+
+### Added
+
+- The device info page shows the chip temperature, read from the chip's built-in sensor
+  (`temperatureC` in `/api/pu/info`). The sensor measures the die, which runs well above the
+  room temperature; the reading is accurate to a few degrees. Not on the original ESP32, whose
+  sensor is unusable: there the tile is hidden and the field left out.
+
 ## 2.5.0
 
 ### Added

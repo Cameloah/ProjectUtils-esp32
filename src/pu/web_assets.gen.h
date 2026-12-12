@@ -595,6 +595,7 @@ static const char kWebInfoHtml[] PROGMEM = R"PUWEB(<!DOCTYPE html>
     <div class="tile"><span class="label">Free memory</span><strong><span id="heap">-</span><i>KB</i></strong>
       <div class="meter" style="margin-top: 10px"><i id="heapBar"></i></div></div>
     <div class="tile"><span class="label">WiFi signal</span><strong><span id="rssi">-</span><i>dBm</i></strong></div>
+    <div class="tile" id="temperatureTile" hidden><span class="label">Chip temperature</span><strong><span id="temperature">-</span><i>°C</i></strong></div>
     <div class="tile"><span class="label">Firmware uses</span><strong><span id="flash">-</span><i>% of its space</i></strong></div>
   </div>
   <div class="panel"><dl class="kv" id="info"></dl></div>
@@ -646,6 +647,8 @@ static const char kWebInfoHtml[] PROGMEM = R"PUWEB(<!DOCTYPE html>
     byId("heap").textContent = Math.round(info.heapFree / 1024);
     byId("heapBar").style.width = Math.round(100 * (1 - info.heapFree / info.heapSize)) + "%";
     byId("rssi").textContent = info.connected ? info.rssi : "-";
+    byId("temperatureTile").hidden = info.temperatureC === undefined;
+    if (info.temperatureC !== undefined) byId("temperature").textContent = Math.round(info.temperatureC);
     byId("flash").textContent = Math.round(100 * info.sketchSize / (info.sketchSize + info.sketchFree));
     const rows = [
       ["Name", info.deviceName],
