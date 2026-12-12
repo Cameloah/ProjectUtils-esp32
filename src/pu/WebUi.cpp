@@ -663,6 +663,10 @@ void WebUi::handleInfo(AsyncWebServerRequest* request) const {
     doc["chipRevision"] = ESP.getChipRevision();
     doc["cores"] = ESP.getChipCores();
     doc["cpuMHz"] = ESP.getCpuFreqMHz();
+#if !CONFIG_IDF_TARGET_ESP32
+    // The original ESP32 has no usable sensor (most chips report a fixed value), so it is left out.
+    doc["temperatureC"] = temperatureRead();
+#endif
     doc["flashSize"] = ESP.getFlashChipSize();
     doc["sdk"] = ESP.getSdkVersion();
     sendJson(request, 200, doc);
