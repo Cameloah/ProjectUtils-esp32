@@ -1,9 +1,11 @@
 #pragma once
 
 #include <Arduino.h>
+#include <functional>
 
 #include "ApPolicy.h"
 #include "Semver.h"
+#include "UpdateState.h"
 
 namespace pu {
 
@@ -42,6 +44,13 @@ struct Config {
     String githubRepo;                           ///< "user/repository". Empty = updater disabled.
     String githubFirmwareAsset = "firmware.bin"; ///< "<version>" is replaced by the release tag.
     String githubFilesystemAsset;                ///< Optional filesystem image, same placeholder.
+    /// Called while a release from GitHub installs, e.g. to show it on a display: with
+    /// UpdateState::Installing and the percentage downloaded (0 to 100, once for each image),
+    /// then Installed (100) or Failed (with the percentage reached). An automatic update runs
+    /// inside begin(), before the code after it, and restarts the device when done. Runs on the
+    /// task that installs (the one calling begin() or loop()), so it may draw; keep it short, as it
+    /// delays the download.
+    std::function<void(UpdateState state, const String& tag, int percent)> onUpdateProgress;
 
     // --- Services ---
     bool enableConsole = true; ///< Web console at /console.

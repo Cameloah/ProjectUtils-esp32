@@ -34,7 +34,7 @@ Add the library to your project's `platformio.ini`. Its dependencies are install
 platform = espressif32
 board = esp32dev
 framework = arduino
-lib_deps = https://github.com/Cameloah/ProjectUtils-esp32.git#v2.6.0
+lib_deps = https://github.com/Cameloah/ProjectUtils-esp32.git#v2.7.0
 ; TLS, web server and web console need more room than the default app partition offers
 board_build.partitions = min_spiffs.csv
 ```
@@ -273,6 +273,7 @@ Everything is set through `pu::Config` before calling `begin()`.
 | `githubRepo` | empty | `"user/repository"`; enables updates from GitHub releases |
 | `githubFirmwareAsset` | `"firmware.bin"` | Release asset name; `<version>` is replaced by the tag |
 | `githubFilesystemAsset` | empty | Optional filesystem image asset of your project |
+| `onUpdateProgress` | empty | Called while a GitHub release installs, see [Firmware updates](#firmware-updates) |
 | `enableConsole`, `enableOta` | `true` | Switch the web console or ArduinoOTA off |
 | `serial` | `nullptr` | Stream used by the console; `nullptr` = `Serial` |
 
@@ -393,6 +394,21 @@ If an admin password is set, pass it without writing it into `platformio.ini`:
 The update page can then check for and install the latest release, or install any specific
 version (downgrades included). With automatic updates enabled there, the device checks at
 every boot.
+
+An automatic update runs inside `begin()`, so a device with a display would show its old
+screen while it downloads, then restart. `config.onUpdateProgress` reports a running update to
+show it instead:
+
+```cpp
+config.onUpdateProgress = [](pu::UpdateState state, const String& tag, int percent) {
+    // Installing with 0..100 (once for each image), then Installed or Failed
+    drawStatus("Updating to " + tag, percent);
+};
+```
+
+It runs on the task that installs (the one calling `begin()` or `loop()`), so it may draw. It is
+also the place to pause HTTPS requests of your own tasks: the download needs the memory of a TLS
+connection (about 40 KB), and two at once can run the heap out.
 
 ### HTTP API
 
