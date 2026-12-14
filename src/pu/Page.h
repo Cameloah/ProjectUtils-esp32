@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Arduino.h>
+#include <ArduinoJson.h>
 #include <deque>
 #include <functional>
 #include <initializer_list>
@@ -174,6 +175,12 @@ class Page {
     }
     Widget& numberValue(const char* label, std::function<double()> getter);
     Widget& textValue(const char* label, std::function<String()> getter);
+
+    static const char* kindName(Widget::Kind kind);
+    /// The value of one widget as the browser shows it (caller holds mutex_).
+    void addValue(JsonArray values, const Widget& widget) const;
+    /// "values", "hidden" and "disabled" of valuesJson(), into `doc`.
+    void addValues(JsonDocument& doc);
 
     Widget& add(Widget::Kind kind, const char* label);
     Widget& addBound(Widget::Kind kind, Settings& settings, const char* key, const char* label);

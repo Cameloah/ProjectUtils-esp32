@@ -49,7 +49,14 @@ jobs:
           path: ~/.platformio
           key: pio-${{ matrix.env }}-${{ hashFiles('examples/basic/platformio.ini', 'library.json') }}
       - run: pip install platformio
-      - run: pio run -d examples/basic -e ${{ matrix.env }}
+      # The library's own code must build without warnings; those of other libraries are not ours
+      - name: Build without warnings in the library
+        shell: bash
+        env:
+          PLATFORMIO_BUILD_FLAGS: -Wall -Wextra -Wdouble-promotion
+        run: |
+          pio run -d examples/basic -e ${{ matrix.env }} 2>&1 | tee build.log
+          ! grep -E "src/(ProjectUtils|pu/)[^ ]*: warning:" build.log
 
   analysis:
     name: Static analysis (cppcheck, clang-tidy)

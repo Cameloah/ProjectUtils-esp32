@@ -5,6 +5,7 @@
 #include "Hostname.h"
 #include "RamLog.h"
 #include "Settings.h"
+#include "SettingsKeys.h"
 
 namespace pu {
 
@@ -37,27 +38,27 @@ String chipSuffix() {
 } // namespace
 
 void WifiManager::defineSettings(Settings& settings) {
-    settings.define("ssid", "");
-    settings.define("password", "");
-    settings.define("localIP", "");
-    settings.define("gateway", "");
-    settings.define("subnet", "255.255.255.0");
-    settings.define("primaryDNS", "8.8.8.8");
-    settings.define("secondaryDNS", "8.8.4.4");
-    settings.define("deviceName", "");
+    settings.define(keys::kSsid, "");
+    settings.define(keys::kPassword, "");
+    settings.define(keys::kAddress, "");
+    settings.define(keys::kGateway, "");
+    settings.define(keys::kSubnet, "255.255.255.0");
+    settings.define(keys::kDns1, "8.8.8.8");
+    settings.define(keys::kDns2, "8.8.4.4");
+    settings.define(keys::kDeviceName, "");
     // Address configuration: 0 = DHCP, 1 = static. -1 = from before this setting existed.
-    settings.define("ipMode", -1);
-    settings.define("ipPending", false); // a new static address is being tried out
-    settings.define("ipBackup", "");     // the configuration to go back to
-    settings.define("ipReverted", false);
+    settings.define(keys::kIpMode, -1);
+    settings.define(keys::kIpPending, false); // a new static address is being tried out
+    settings.define(keys::kIpBackup, "");     // the configuration to go back to
+    settings.define(keys::kIpReverted, false);
     // Access point, per device. -1 / apPassOwn = false: use the firmware default.
-    settings.define("apMode", -1);
-    settings.define("apTimeout", -1); // seconds
-    settings.define("apGrace", -1);   // seconds
-    settings.define("apPassOwn", false);
-    settings.define("apPass", "");
-    settings.markSecret("password");
-    settings.markSecret("apPass");
+    settings.define(keys::kApMode, -1);
+    settings.define(keys::kApTimeout, -1); // seconds
+    settings.define(keys::kApGrace, -1);   // seconds
+    settings.define(keys::kApPassOwn, false);
+    settings.define(keys::kApPass, "");
+    settings.markSecret(keys::kPassword);
+    settings.markSecret(keys::kApPass);
 }
 
 ApSettings WifiManager::apDefaults(const Config& config) {
@@ -74,32 +75,32 @@ void WifiManager::loadApSettings() {
     if (config_->apLocked) {
         return;
     }
-    const int32_t mode = settings_->getInt("apMode", -1);
+    const int32_t mode = settings_->getInt(keys::kApMode, -1);
     if (mode >= static_cast<int32_t>(ApMode::Never) &&
         mode <= static_cast<int32_t>(ApMode::Always)) {
         ap_.mode = static_cast<ApMode>(mode);
     }
-    const int32_t timeoutSeconds = settings_->getInt("apTimeout", -1);
+    const int32_t timeoutSeconds = settings_->getInt(keys::kApTimeout, -1);
     if (timeoutSeconds >= 0) {
         ap_.timeoutMs = static_cast<uint32_t>(timeoutSeconds) * 1000U;
     }
-    const int32_t graceSeconds = settings_->getInt("apGrace", -1);
+    const int32_t graceSeconds = settings_->getInt(keys::kApGrace, -1);
     if (graceSeconds >= 0) {
         ap_.graceMs = static_cast<uint32_t>(graceSeconds) * 1000U;
     }
-    if (settings_->getBool("apPassOwn")) {
-        ap_.password = settings_->getString("apPass");
+    if (settings_->getBool(keys::kApPassOwn)) {
+        ap_.password = settings_->getString(keys::kApPass);
     }
 }
 
 IpConfig WifiManager::ipConfig() const {
     IpConfig config;
-    config.isStatic = settings_->getInt("ipMode", 0) == 1;
-    config.address = settings_->getString("localIP");
-    config.gateway = settings_->getString("gateway");
-    config.subnet = settings_->getString("subnet");
-    config.dns1 = settings_->getString("primaryDNS");
-    config.dns2 = settings_->getString("secondaryDNS");
+    config.isStatic = settings_->getInt(keys::kIpMode, 0) == 1;
+    config.address = settings_->getString(keys::kAddress);
+    config.gateway = settings_->getString(keys::kGateway);
+    config.subnet = settings_->getString(keys::kSubnet);
+    config.dns1 = settings_->getString(keys::kDns1);
+    config.dns2 = settings_->getString(keys::kDns2);
     return config;
 }
 
@@ -109,19 +110,19 @@ void WifiManager::saveIpConfig(const IpConfig& config, bool trial) {
         const String backup = String(old.isStatic ? "1" : "0") + kBackupSeparator + old.address +
                               kBackupSeparator + old.gateway + kBackupSeparator + old.subnet +
                               kBackupSeparator + old.dns1 + kBackupSeparator + old.dns2;
-        settings_->set("ipBackup", backup);
+        settings_->set(keys::kIpBackup, backup);
     }
-    settings_->set("ipMode", config.isStatic ? 1 : 0);
-    settings_->set("localIP", config.address);
-    settings_->set("gateway", config.gateway);
-    settings_->set("subnet", config.subnet);
-    settings_->set("primaryDNS", config.dns1);
-    settings_->set("secondaryDNS", config.dns2);
-    settings_->set("ipPending", trial);
+    settings_->set(keys::kIpMode, config.isStatic ? 1 : 0);
+    settings_->set(keys::kAddress, config.address);
+    settings_->set(keys::kGateway, config.gateway);
+    settings_->set(keys::kSubnet, config.subnet);
+    settings_->set(keys::kDns1, config.dns1);
+    settings_->set(keys::kDns2, config.dns2);
+    settings_->set(keys::kIpPending, trial);
 }
 
 void WifiManager::restoreIpBackup(const char* reason) {
-    const String backup = settings_->getString("ipBackup");
+    const String backup = settings_->getString(keys::kIpBackup);
     IpConfig old;
     old.isStatic = nthField(backup, 0) == "1";
     old.address = nthField(backup, 1);
@@ -130,8 +131,8 @@ void WifiManager::restoreIpBackup(const char* reason) {
     old.dns1 = nthField(backup, 4);
     old.dns2 = nthField(backup, 5);
     saveIpConfig(old, false);
-    settings_->set("ipBackup", "");
-    settings_->set("ipReverted", true);
+    settings_->set(keys::kIpBackup, "");
+    settings_->set(keys::kIpReverted, true);
     log_->warn("%s, back to the previous address settings. Restarting", reason);
     delay(kRevertRestartDelayMs);
     ESP.restart();
@@ -153,8 +154,8 @@ void WifiManager::loopIpTrial() {
     }
     if (confirmRequested_.exchange(false)) {
         ipTrial_.store(false);
-        settings_->set("ipPending", false);
-        settings_->set("ipBackup", "");
+        settings_->set(keys::kIpPending, false);
+        settings_->set(keys::kIpBackup, "");
         log_->info("New address settings confirmed");
         return;
     }
@@ -171,13 +172,13 @@ void WifiManager::begin(const Config& config, Settings& settings, RamLog& log) {
     settings_ = &settings;
     log_ = &log;
 
-    deviceName_ = settings.getString("deviceName");
+    deviceName_ = settings.getString(keys::kDeviceName);
     deviceName_.trim();
     if (deviceName_.isEmpty()) {
         deviceName_ = config.deviceName + " " + chipSuffix();
     }
     hostname_ = makeHostname(deviceName_.c_str()).c_str();
-    ssid_ = settings.getString("ssid");
+    ssid_ = settings.getString(keys::kSsid);
     ssid_.trim();
     loadApSettings();
     ApPolicy::Options options;
@@ -186,12 +187,12 @@ void WifiManager::begin(const Config& config, Settings& settings, RamLog& log) {
     options.graceMs = ap_.graceMs;
     policy_ = ApPolicy(options);
 
-    if (settings.getInt("ipMode", -1) < 0) { // stored by a version without the switch
-        settings.set("ipMode", settings.getString("localIP").isEmpty() ? 0 : 1);
+    if (settings.getInt(keys::kIpMode, -1) < 0) { // stored by a version without the switch
+        settings.set(keys::kIpMode, settings.getString(keys::kAddress).isEmpty() ? 0 : 1);
     }
-    ipReverted_ = settings.getBool("ipReverted");
+    ipReverted_ = settings.getBool(keys::kIpReverted);
     if (ipReverted_) {
-        settings.set("ipReverted", false); // reported until the next restart
+        settings.set(keys::kIpReverted, false); // reported until the next restart
     }
 
     WiFi.persistent(false); // credentials live in Settings, not in the WiFi driver's own storage
@@ -207,7 +208,7 @@ void WifiManager::begin(const Config& config, Settings& settings, RamLog& log) {
     }
     wasConnected_ = connected;
 
-    if (settings.getBool("ipPending")) {
+    if (settings.getBool(keys::kIpPending)) {
         ipTrialStartMs_.store(millis());
         ipTrial_.store(true);
         log_->info("Trying new address settings, confirm on the settings page within %u s",
@@ -221,25 +222,25 @@ void WifiManager::begin(const Config& config, Settings& settings, RamLog& log) {
 }
 
 void WifiManager::applyIpConfig() {
-    const String ipText = settings_->getString("localIP");
+    const String ipText = settings_->getString(keys::kAddress);
     IPAddress ip;
-    if (settings_->getInt("ipMode", 0) != 1 || !ip.fromString(ipText)) {
+    if (settings_->getInt(keys::kIpMode, 0) != 1 || !ip.fromString(ipText)) {
         return; // DHCP
     }
     IPAddress gateway;
     IPAddress subnet;
     IPAddress dns1;
     IPAddress dns2;
-    if (!gateway.fromString(settings_->getString("gateway"))) {
+    if (!gateway.fromString(settings_->getString(keys::kGateway))) {
         gateway = IPAddress(ip[0], ip[1], ip[2], 1);
     }
-    if (!subnet.fromString(settings_->getString("subnet"))) {
+    if (!subnet.fromString(settings_->getString(keys::kSubnet))) {
         subnet = IPAddress(255, 255, 255, 0);
     }
-    if (!dns1.fromString(settings_->getString("primaryDNS"))) {
+    if (!dns1.fromString(settings_->getString(keys::kDns1))) {
         dns1 = gateway;
     }
-    if (!dns2.fromString(settings_->getString("secondaryDNS"))) {
+    if (!dns2.fromString(settings_->getString(keys::kDns2))) {
         dns2 = dns1;
     }
     if (!WiFi.config(ip, gateway, subnet, dns1, dns2)) {
@@ -249,7 +250,7 @@ void WifiManager::applyIpConfig() {
 
 bool WifiManager::connect() {
     applyIpConfig();
-    const String password = settings_->getString("password");
+    const String password = settings_->getString(keys::kPassword);
     log_->info("Connecting to WiFi '%s'", ssid_.c_str());
     WiFi.begin(ssid_.c_str(), password.isEmpty() ? nullptr : password.c_str());
 

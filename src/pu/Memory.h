@@ -38,6 +38,7 @@ class Memory {
             String& message);
 
   private:
+    int setDefined(Settings& settings, const String& key, const String& value, String& message);
     std::vector<String> ownAreas() const;
     bool isListed(const String& area) const;
 

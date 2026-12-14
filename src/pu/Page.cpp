@@ -24,6 +24,11 @@ const char* colorName(Color color) {
         return "";
     }
 }
+/// The answer to a change of a bound setting that could not be stored.
+int notSaved(String& message) {
+    message = "could not save the setting";
+    return 500;
+}
 } // namespace
 
 // ---------- Widget ----------
@@ -364,8 +369,7 @@ int Page::setNumber(size_t index, const String& text, String& message) {
         error = widget.settings_->set(widget.key_.c_str(), value);
     }
     if (error != ESP_OK) {
-        message = "could not save the setting";
-        return 500;
+        return notSaved(message);
     }
     return emit(index, EventType::Changed, 0.0, message);
 }
@@ -387,8 +391,7 @@ int Page::setValue(size_t index, const String& text, String& message) {
             return emit(index, EventType::SetBool, value ? 1.0 : 0.0, message);
         }
         if (widget.settings_->set(widget.key_.c_str(), value) != ESP_OK) {
-            message = "could not save the setting";
-            return 500;
+            return notSaved(message);
         }
         return emit(index, EventType::Changed, 0.0, message);
     }
@@ -400,8 +403,7 @@ int Page::setValue(size_t index, const String& text, String& message) {
             return 400;
         }
         if (widget.settings_->set(widget.key_.c_str(), text) != ESP_OK) {
-            message = "could not save the setting";
-            return 500;
+            return notSaved(message);
         }
         return emit(index, EventType::Changed, 0.0, message);
 
@@ -422,8 +424,7 @@ int Page::setValue(size_t index, const String& text, String& message) {
                                     ? widget.settings_->set(widget.key_.c_str(), position)
                                     : widget.settings_->set(widget.key_.c_str(), text);
         if (error != ESP_OK) {
-            message = "could not save the setting";
-            return 500;
+            return notSaved(message);
         }
         return emit(index, EventType::Changed, 0.0, message);
     }
@@ -480,101 +481,132 @@ int Page::handleAction(size_t index, const String& action, const String* value, 
     return 400;
 }
 
-String Page::valuesJson() {
-    JsonDocument doc;
-    JsonArray values = doc["values"].to<JsonArray>();
-    for (const Widget& widget : widgets_) {
-        const char* key = widget.key_.c_str();
-        Settings::Type type = Settings::Type::String;
-        if (widget.settings_ != nullptr) {
-            widget.settings_->typeOf(key, type);
-        }
-        std::lock_guard<std::mutex> lock(mutex_);
-        switch (widget.kind_) {
-        case Widget::Kind::Number:
-        case Widget::Kind::Slider:
-            if (widget.settings_ == nullptr) {
-                values.add(widget.numberSample_);
-            } else if (type == Settings::Type::Int) {
-                values.add(widget.settings_->getInt(key));
-            } else if (type == Settings::Type::Float) {
-                values.add(widget.settings_->getFloat(key));
-            } else {
-                values.add(widget.settings_->getDouble(key));
-            }
-            break;
-        case Widget::Kind::Toggle:
-            values.add(widget.settings_ != nullptr ? widget.settings_->getBool(key)
-                                                   : widget.boolSample_);
-            break;
-        case Widget::Kind::Text:
-            values.add(widget.settings_->getString(key));
-            break;
-        case Widget::Kind::Password: // only whether one is stored, never the value
-            values.add(!widget.settings_->getString(key).isEmpty());
-            break;
-        case Widget::Kind::Select:
-            if (type == Settings::Type::Int) {
-                const int32_t position = widget.settings_->getInt(key);
-                const bool valid =
-                    position >= 0 && static_cast<size_t>(position) < widget.options_.size();
-                values.add(valid ? widget.options_[position] : String());
-            } else {
-                values.add(widget.settings_->getString(key));
-            }
-            break;
-        case Widget::Kind::HoldButton:
-            values.add(widget.hold_.held());
-            break;
-        case Widget::Kind::Value:
-            if (widget.getNumber_) {
-                char text[32];
-                snprintf(text, sizeof(text), "%.*f", static_cast<int>(widget.decimals_),
-                         widget.numberSample_);
-                values.add(String(text));
-            } else {
-                values.add(widget.textSample_);
-            }
-            break;
-        case Widget::Kind::Indicator:
-            values.add(widget.boolSample_);
-            break;
-        case Widget::Kind::Note:
-            values.add(widget.textSample_);
-            break;
-        default:
-            values.add(nullptr);
-            break;
-        }
+const char* Page::kindName(Widget::Kind kind) {
+    switch (kind) {
+    case Widget::Kind::Section:
+        return "section";
+    case Widget::Kind::Number:
+        return "number";
+    case Widget::Kind::Text:
+        return "text";
+    case Widget::Kind::Password:
+        return "password";
+    case Widget::Kind::Toggle:
+        return "toggle";
+    case Widget::Kind::Slider:
+        return "slider";
+    case Widget::Kind::Select:
+        return "select";
+    case Widget::Kind::Button:
+        return "button";
+    case Widget::Kind::HoldButton:
+        return "hold";
+    case Widget::Kind::Value:
+        return "value";
+    case Widget::Kind::Indicator:
+        return "indicator";
+    case Widget::Kind::Note:
+        return "note";
     }
+    return "";
+}
+
+void Page::addValue(JsonArray values, const Widget& widget) const {
+    const char* key = widget.key_.c_str();
+    Settings::Type type = Settings::Type::String;
+    if (widget.settings_ != nullptr) {
+        widget.settings_->typeOf(key, type);
+    }
+    switch (widget.kind_) {
+    case Widget::Kind::Number:
+    case Widget::Kind::Slider:
+        if (widget.settings_ == nullptr) {
+            values.add(widget.numberSample_);
+        } else if (type == Settings::Type::Int) {
+            values.add(widget.settings_->getInt(key));
+        } else if (type == Settings::Type::Float) {
+            values.add(widget.settings_->getFloat(key));
+        } else {
+            values.add(widget.settings_->getDouble(key));
+        }
+        break;
+    case Widget::Kind::Toggle:
+        values.add(widget.settings_ != nullptr ? widget.settings_->getBool(key)
+                                               : widget.boolSample_);
+        break;
+    case Widget::Kind::Text:
+        values.add(widget.settings_->getString(key));
+        break;
+    case Widget::Kind::Password: // only whether one is stored, never the value
+        values.add(!widget.settings_->getString(key).isEmpty());
+        break;
+    case Widget::Kind::Select:
+        if (type == Settings::Type::Int) {
+            const int32_t position = widget.settings_->getInt(key);
+            const bool valid =
+                position >= 0 && static_cast<size_t>(position) < widget.options_.size();
+            values.add(valid ? widget.options_[position] : String());
+        } else {
+            values.add(widget.settings_->getString(key));
+        }
+        break;
+    case Widget::Kind::HoldButton:
+        values.add(widget.hold_.held());
+        break;
+    case Widget::Kind::Value:
+        if (widget.getNumber_) {
+            char text[32];
+            snprintf(text, sizeof(text), "%.*f", static_cast<int>(widget.decimals_),
+                     widget.numberSample_);
+            values.add(String(text));
+        } else {
+            values.add(widget.textSample_);
+        }
+        break;
+    case Widget::Kind::Indicator:
+        values.add(widget.boolSample_);
+        break;
+    case Widget::Kind::Note:
+        values.add(widget.textSample_);
+        break;
+    default:
+        values.add(nullptr); // sections and buttons have no value
+        break;
+    }
+}
+
+void Page::addValues(JsonDocument& doc) {
+    JsonArray values = doc["values"].to<JsonArray>();
     JsonArray hidden = doc["hidden"].to<JsonArray>();
     JsonArray disabled = doc["disabled"].to<JsonArray>();
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        for (size_t index = 0; index < widgets_.size(); ++index) {
-            if (!widgets_[index].visibleSample_) {
-                hidden.add(index);
-            }
-            if (!widgets_[index].enabledSample_) {
-                disabled.add(index);
-            }
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (size_t index = 0; index < widgets_.size(); ++index) {
+        const Widget& widget = widgets_[index];
+        addValue(values, widget);
+        if (!widget.visibleSample_) {
+            hidden.add(index);
+        }
+        if (!widget.enabledSample_) {
+            disabled.add(index);
         }
     }
+}
+
+String Page::valuesJson() {
+    JsonDocument doc;
+    addValues(doc);
     String body;
     serializeJson(doc, body);
     return body;
 }
 
 String Page::layoutJson() {
-    static const char* const kKindNames[] = {"section", "number", "text",      "password",
-                                             "toggle",  "slider", "select",    "button",
-                                             "hold",    "value",  "indicator", "note"};
     JsonDocument doc;
     doc["title"] = title_;
     JsonArray widgets = doc["widgets"].to<JsonArray>();
     for (const Widget& widget : widgets_) {
         JsonObject item = widgets.add<JsonObject>();
-        item["kind"] = kKindNames[static_cast<size_t>(widget.kind_)];
+        item["kind"] = kindName(widget.kind_);
         item["label"] = widget.label_;
         if (!widget.unit_.isEmpty()) {
             item["unit"] = widget.unit_;
@@ -598,12 +630,7 @@ String Page::layoutJson() {
             }
         }
     }
-    // Reuse valuesJson() so both answers always agree on how a value is represented.
-    JsonDocument values;
-    deserializeJson(values, valuesJson());
-    doc["values"] = values["values"];
-    doc["hidden"] = values["hidden"];
-    doc["disabled"] = values["disabled"];
+    addValues(doc); // the same values as valuesJson(), so both answers always agree
     String body;
     serializeJson(doc, body);
     return body;

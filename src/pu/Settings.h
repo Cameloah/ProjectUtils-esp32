@@ -118,8 +118,11 @@ class Settings {
     const Entry* find(const char* key) const;
     const Entry* findTyped(const char* key, Type type) const;
     Entry* addEntry(const char* key, Type type);
-    Entry* entryForSet(const char* key, Type type, esp_err_t& error);
-    esp_err_t finishSet(const Entry& entry, bool persist);
+    /// The common part of the define() overloads: `assign` stores the default in the new entry.
+    template <typename Assign> esp_err_t defineWith(const char* key, Type type, Assign assign);
+    /// The common part of the set() overloads: `assign` stores the value in the entry.
+    template <typename Assign>
+    esp_err_t setWith(const char* key, Type type, bool persist, Assign assign);
     esp_err_t saveEntry(nvs_handle_t handle, const Entry& entry) const;
     esp_err_t loadEntry(nvs_handle_t handle, Entry& entry) const;
     esp_err_t persistEntry(const Entry& entry) const;
