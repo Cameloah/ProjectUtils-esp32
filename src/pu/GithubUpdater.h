@@ -4,20 +4,11 @@
 #include <mutex>
 
 #include "Config.h"
+#include "UpdateState.h"
 
 namespace pu {
 
 class RamLog;
-
-enum class UpdateState : uint8_t {
-    Idle,       ///< Nothing checked yet.
-    Checking,   ///< Looking up the latest release.
-    UpToDate,   ///< Running the latest release (or newer).
-    Available,  ///< A newer release exists.
-    Installing, ///< Download and flashing in progress.
-    Installed,  ///< New firmware flashed; a restart activates it.
-    Failed,     ///< Last check or installation failed; see message.
-};
 
 struct UpdateStatus {
     UpdateState state = UpdateState::Idle;
@@ -41,7 +32,7 @@ class GithubUpdater {
 
     /// Downloads and flashes the release with the given tag (e.g. "v1.2.3"; older versions are
     /// allowed). Empty tag = latest release found by check(). Returns true when a restart is
-    /// needed to activate the new firmware.
+    /// needed to activate the new firmware. Reports its progress to config.onUpdateProgress.
     bool install(const String& tag = String());
 
     /// Snapshot of the current state. Safe from any task.
@@ -53,11 +44,13 @@ class GithubUpdater {
     void setState(UpdateState state);
     void fail(const String& message);
     String assetUrl(const String& tag, const String& assetTemplate) const;
+    void report(UpdateState state, const String& tag, int percent);
 
     const Config* config_ = nullptr;
     RamLog* log_ = nullptr;
     mutable std::mutex mutex_;
     UpdateStatus status_;
+    int reportedPercent_ = -1; // last percentage passed to onUpdateProgress
 };
 
 } // namespace pu

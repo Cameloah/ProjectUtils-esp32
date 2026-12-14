@@ -2,6 +2,7 @@
 
 #include <HTTPClient.h>
 #include <HTTPUpdate.h>
+#include <Update.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 
@@ -12,6 +13,13 @@ namespace pu {
 namespace {
 const char kTagMarker[] = "/releases/tag/";
 const int kHttpFound = 302;
+
+/// HTTPUpdate hands its progress callback on to the global Update, which keeps it: clear both,
+/// or an upload on the update page would call the callback of an install long finished.
+void clearProgressCallback() {
+    httpUpdate.onProgress(nullptr);
+    Update.onProgress(nullptr);
+}
 
 /// Tags end up in a URL, so only allow characters that cannot change its structure.
 bool isSafeTag(const String& tag) {
@@ -48,6 +56,16 @@ void GithubUpdater::setState(UpdateState state) {
     std::lock_guard<std::mutex> lock(mutex_);
     status_.state = state;
     status_.message = "";
+}
+
+void GithubUpdater::report(UpdateState state, const String& tag, int percent) {
+    // The download calls back for every block: pass on only whole-percent steps
+    if (!config_->onUpdateProgress ||
+        (state == UpdateState::Installing && percent == reportedPercent_)) {
+        return;
+    }
+    reportedPercent_ = percent;
+    config_->onUpdateProgress(state, tag, percent);
 }
 
 void GithubUpdater::fail(const String& message) {
@@ -145,10 +163,19 @@ bool GithubUpdater::install(const String& requestedTag) {
     }
     setState(UpdateState::Installing);
 
+    reportedPercent_ = -1;
+    report(UpdateState::Installing, tag, 0);
+
     WiFiClientSecure client;
     client.setInsecure();
     httpUpdate.rebootOnUpdate(false); // both images must be written before restarting
     httpUpdate.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+    httpUpdate.onProgress([this, &tag](int done, int total) {
+        if (total > 0) {
+            report(UpdateState::Installing, tag,
+                   static_cast<int>(static_cast<int64_t>(done) * 100 / total));
+        }
+    });
 
     if (!config_->githubFilesystemAsset.isEmpty()) {
         log_->info("Installing filesystem image %s", tag.c_str());
@@ -163,9 +190,13 @@ bool GithubUpdater::install(const String& requestedTag) {
     log_->info("Installing firmware %s", tag.c_str());
     if (httpUpdate.update(client, assetUrl(tag, config_->githubFirmwareAsset)) != HTTP_UPDATE_OK) {
         fail("firmware " + tag + " not installed: " + httpUpdate.getLastErrorString());
+        clearProgressCallback();
+        report(UpdateState::Failed, tag, reportedPercent_);
         return false;
     }
+    clearProgressCallback();
     setState(UpdateState::Installed);
+    report(UpdateState::Installed, tag, 100);
     log_->info("Firmware %s installed, restart pending", tag.c_str());
     return true;
 }

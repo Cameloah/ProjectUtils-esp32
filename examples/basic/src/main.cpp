@@ -98,6 +98,11 @@ void setup() {
     config.firmwareVersion = pu::Semver{0, 0, 1};
     // The admin password is set on each device's settings page, not here.
     // config.githubRepo = "your-user/your-repo";   // enable updates from GitHub releases
+    // A device with a display can show a running update here, e.g. an automatic one at boot:
+    config.onUpdateProgress = [](pu::UpdateState state, const String& tag, int percent) {
+        Serial.printf("Update to %s: %s %d%%\n", tag.c_str(), pu::GithubUpdater::stateName(state),
+                      percent);
+    };
     ProjectUtils.begin(config);
 
     appSettings.begin("app", &ProjectUtils.log());

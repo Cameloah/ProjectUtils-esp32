@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.7.0
+
+### Added
+
+- `Config::onUpdateProgress`: called while a release from GitHub installs, with the percentage
+  downloaded, then once more when it is installed or has failed. An automatic update runs inside
+  `begin()`, so far without any sign on a device's display: it kept showing what the old
+  firmware had drawn and then restarted. The example prints the progress on the serial port.
+  The callback is also where to pause your own HTTPS requests, see the README.
+- `pu/UpdateState.h`: `UpdateState` moved there from `GithubUpdater.h`, which still includes it.
+
 ## 2.6.0
 
 ### Added
