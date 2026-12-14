@@ -8,9 +8,11 @@
 #include <vector>
 
 #include "Config.h"
-#include "LineQueue.h"
+#include "FirmwareUpload.h"
 #include "Memory.h"
 #include "Page.h"
+#include "SettingsKeys.h"
+#include "WebConsole.h"
 
 namespace pu {
 
@@ -30,7 +32,7 @@ struct IpConfig;
 class WebUi {
   public:
     /// Settings key of the admin password set on the settings page (secret).
-    static constexpr const char* kAdminPasswordKey = "adminPass";
+    static constexpr const char* kAdminPasswordKey = keys::kAdminPassword;
     /// Registers the admin password key in the library settings. Before settings.loadAll().
     static void defineSettings(Settings& settings);
 
@@ -73,34 +75,36 @@ class WebUi {
         String title;
     };
 
-    void registerRoutes();
-    void registerPageApi();
+    static const uint32_t kRestartDelayMs = 1500; // enough for the HTTP reply to reach the browser
+
+    // Routes (WebUi.cpp)
     void serveAsset(const char* path, const char* contentType, const char* data, size_t length,
                     bool isProtected);
+    void registerAssets();
+    void registerDeviceRoutes();
+    void registerNetworkRoutes();
+    void registerUpdateRoutes();
+    void registerPageApi();
+    void registerMemoryApi();
     Page* findPage(AsyncWebServerRequest* request, bool post);
     bool hasCredentials(AsyncWebServerRequest* request) const;
     String adminPassword() const;
-    bool saveAdminPassword(AsyncWebServerRequest* request, bool write, String& error);
+    void handleUploadDone(AsyncWebServerRequest* request);
 
-    void beginConsole(Console& console);
-    void pumpConsole();
-    void onConsoleEvent(AsyncWebSocketClient* client, AwsEventType type, void* arg, uint8_t* data,
-                        size_t length);
-
-    void registerMemoryApi();
+    // Answers describing the device (WebUiStatus.cpp)
     void handleNav(AsyncWebServerRequest* request) const;
     void handleStatus(AsyncWebServerRequest* request) const;
     void handleInfo(AsyncWebServerRequest* request) const;
+    void handleScanGet(AsyncWebServerRequest* request) const;
+
+    // Forms of the settings and update pages (WebUiForms.cpp)
     void handleSettingsPost(AsyncWebServerRequest* request);
     bool arrivedViaAp(AsyncWebServerRequest* request) const;
     bool readIpConfig(AsyncWebServerRequest* request, IpConfig& out, String& error) const;
     bool saveApSettings(AsyncWebServerRequest* request, String& error);
+    bool saveAdminPassword(AsyncWebServerRequest* request, bool write, String& error);
     void handleAutoUpdatesPost(AsyncWebServerRequest* request);
     void handleInstallPost(AsyncWebServerRequest* request);
-    void handleScanGet(AsyncWebServerRequest* request) const;
-    void handleUploadChunk(AsyncWebServerRequest* request, size_t index, const uint8_t* data,
-                           size_t length, bool final);
-    void handleUploadDone(AsyncWebServerRequest* request);
 
     AsyncWebServer server_{80};
     const Config* config_ = nullptr;
@@ -112,10 +116,13 @@ class WebUi {
     Clock* clock_ = nullptr;
 
     Memory memory_;
+    FirmwareUpload upload_;
+    WebConsole webConsole_;
     std::deque<Page> pages_; // deque: references handed out by page() stay valid
     std::vector<MenuEntry> menu_;
     uint32_t sketchSize_ = 0;
 
+    // Requested by request handlers, carried out by loop()
     std::atomic<bool> checkRequested_{false};
     std::atomic<bool> installRequested_{false};
     std::atomic<bool> restartRequested_{false};
@@ -123,20 +130,6 @@ class WebUi {
     std::atomic<uint32_t> restartAtMs_{0};
     std::mutex installMutex_;
     String installTag_;
-
-    // File upload from the update page. One upload at a time.
-    bool uploadStarted_ = false;
-    String uploadError_;
-
-    // Web console. Output is queued from any task and sent by loop(), so the socket is only
-    // written from one task. The scrollback is what a newly opened console page gets to see.
-    static const size_t kConsoleQueueSize = 4096;
-    AsyncWebSocket consoleSocket_{"/api/pu/console/ws"};
-    String consoleToken_;
-    std::mutex consoleMutex_;
-    LineQueue<kConsoleQueueSize> consoleOut_;
-    String consoleScrollback_;
-    uint32_t consoleLastCleanupMs_ = 0;
 };
 
 } // namespace pu

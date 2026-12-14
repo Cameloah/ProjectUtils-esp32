@@ -1,6 +1,7 @@
 #include "ProjectUtils.h"
 
 #include "pu/Memory.h"
+#include "pu/SettingsKeys.h"
 
 // NOLINTNEXTLINE(readability-identifier-naming): Arduino-style global, like Serial or WiFi
 pu::ProjectUtilsClass ProjectUtils;
@@ -15,7 +16,7 @@ const char kClearPasswordCommand[] = "password --clear";
 } // namespace
 
 String ProjectUtilsClass::adminPassword() const {
-    const String stored = settings_.getString(WebUi::kAdminPasswordKey);
+    const String stored = settings_.getString(keys::kAdminPassword);
     return stored.isEmpty() ? config_.adminPassword : stored;
 }
 
@@ -23,13 +24,13 @@ bool ProjectUtilsClass::handleUsbCommand(const String& line) {
     if (line != kClearPasswordCommand) {
         return false;
     }
-    if (settings_.getString(WebUi::kAdminPasswordKey).isEmpty()) {
+    if (settings_.getString(keys::kAdminPassword).isEmpty()) {
         log_.info(config_.adminPassword.isEmpty()
                       ? "No admin password is set"
                       : "The admin password is set in the firmware and cannot be removed here");
         return true;
     }
-    settings_.set(WebUi::kAdminPasswordKey, "");
+    settings_.set(keys::kAdminPassword, "");
     log_.warn("Admin password removed via USB: the web pages are open now, OTA uploads after "
               "the next restart");
     return true;
@@ -56,7 +57,7 @@ void ProjectUtilsClass::begin(const Config& config) {
     WifiManager::defineSettings(settings_);
     Memory::defineSettings(settings_);
     WebUi::defineSettings(settings_);
-    settings_.define("autoUpdates", false);
+    settings_.define(keys::kAutoUpdates, false);
     settings_.loadAll();
     console_.setLineFilter([this](const String& line) { return handleUsbCommand(line); });
 
@@ -72,7 +73,7 @@ void ProjectUtilsClass::begin(const Config& config) {
     clock_.begin(config_.timezone.c_str(), config_.ntpServer.c_str());
 
     updater_.begin(config_, log_);
-    if (updater_.configured() && wifi_.isConnected() && settings_.getBool("autoUpdates")) {
+    if (updater_.configured() && wifi_.isConnected() && settings_.getBool(keys::kAutoUpdates)) {
         if (updater_.check() == UpdateState::Available && updater_.install()) {
             log_.info("Restarting into new firmware");
             console_.flush();

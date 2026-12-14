@@ -3,6 +3,7 @@
 #include <cstring>
 #include <nvs_flash.h>
 
+#include "NvsHandle.h"
 #include "RamLog.h"
 
 namespace pu {
@@ -120,26 +121,6 @@ Settings::Entry* Settings::addEntry(const char* key, Type type) {
     return &entry;
 }
 
-Settings::Entry* Settings::entryForSet(const char* key, Type type, esp_err_t& error) {
-    Entry* entry = find(key);
-    if (entry == nullptr) {
-        error = ESP_ERR_NOT_FOUND;
-    } else if (entry->type != type) {
-        error = ESP_ERR_INVALID_ARG;
-        entry = nullptr;
-    } else {
-        error = ESP_OK;
-    }
-    if (error != ESP_OK) {
-        report("set", key, error);
-    }
-    return entry;
-}
-
-esp_err_t Settings::finishSet(const Entry& entry, bool persist) {
-    return persist ? persistEntry(entry) : ESP_OK;
-}
-
 void Settings::report(const char* action, const char* key, esp_err_t error) const {
     if (log_ != nullptr) {
         log_->error("Settings %s '%s': %s", action, key, esp_err_to_name(error));
@@ -154,48 +135,32 @@ void Settings::keepDefault(Entry& entry) {
 
 // ---------- define ----------
 
-esp_err_t Settings::define(const char* key, int value) {
+template <typename Assign>
+esp_err_t Settings::defineWith(const char* key, Type type, Assign assign) {
     Lock lock(mutex_);
-    Entry* entry = addEntry(key, Type::Int);
+    Entry* entry = addEntry(key, type);
     if (entry == nullptr) {
         return ESP_ERR_INVALID_ARG;
     }
-    entry->number.asInt = value;
+    assign(*entry);
     keepDefault(*entry);
     return ESP_OK;
+}
+
+esp_err_t Settings::define(const char* key, int value) {
+    return defineWith(key, Type::Int, [value](Entry& entry) { entry.number.asInt = value; });
 }
 
 esp_err_t Settings::define(const char* key, float value) {
-    Lock lock(mutex_);
-    Entry* entry = addEntry(key, Type::Float);
-    if (entry == nullptr) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    entry->number.asFloat = value;
-    keepDefault(*entry);
-    return ESP_OK;
+    return defineWith(key, Type::Float, [value](Entry& entry) { entry.number.asFloat = value; });
 }
 
 esp_err_t Settings::define(const char* key, double value) {
-    Lock lock(mutex_);
-    Entry* entry = addEntry(key, Type::Double);
-    if (entry == nullptr) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    entry->number.asDouble = value;
-    keepDefault(*entry);
-    return ESP_OK;
+    return defineWith(key, Type::Double, [value](Entry& entry) { entry.number.asDouble = value; });
 }
 
 esp_err_t Settings::define(const char* key, bool value) {
-    Lock lock(mutex_);
-    Entry* entry = addEntry(key, Type::Bool);
-    if (entry == nullptr) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    entry->number.asBool = value;
-    keepDefault(*entry);
-    return ESP_OK;
+    return defineWith(key, Type::Bool, [value](Entry& entry) { entry.number.asBool = value; });
 }
 
 esp_err_t Settings::define(const char* key, const char* value) {
@@ -203,27 +168,15 @@ esp_err_t Settings::define(const char* key, const char* value) {
 }
 
 esp_err_t Settings::define(const char* key, const String& value) {
-    Lock lock(mutex_);
-    Entry* entry = addEntry(key, Type::String);
-    if (entry == nullptr) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    entry->text = value;
-    keepDefault(*entry);
-    return ESP_OK;
+    return defineWith(key, Type::String, [&value](Entry& entry) { entry.text = value; });
 }
 
 esp_err_t Settings::defineBlob(const char* key, const uint8_t* data, size_t size) {
-    Lock lock(mutex_);
-    Entry* entry = addEntry(key, Type::Blob);
-    if (entry == nullptr) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    if (data != nullptr) {
-        entry->blob.assign(data, data + size);
-    }
-    keepDefault(*entry);
-    return ESP_OK;
+    return defineWith(key, Type::Blob, [data, size](Entry& entry) {
+        if (data != nullptr) {
+            entry.blob.assign(data, data + size);
+        }
+    });
 }
 
 // ---------- get ----------
@@ -288,48 +241,41 @@ size_t Settings::getBlob(const char* key, uint8_t* out, size_t capacity) const {
 
 // ---------- set ----------
 
-esp_err_t Settings::set(const char* key, int value, bool persist) {
+template <typename Assign>
+esp_err_t Settings::setWith(const char* key, Type type, bool persist, Assign assign) {
     Lock lock(mutex_);
+    Entry* entry = find(key);
     esp_err_t error = ESP_OK;
-    Entry* entry = entryForSet(key, Type::Int, error);
     if (entry == nullptr) {
+        error = ESP_ERR_NOT_FOUND;
+    } else if (entry->type != type) {
+        error = ESP_ERR_INVALID_ARG;
+    }
+    if (error != ESP_OK) {
+        report("set", key, error);
         return error;
     }
-    entry->number.asInt = value;
-    return finishSet(*entry, persist);
+    assign(*entry);
+    return persist ? persistEntry(*entry) : ESP_OK;
+}
+
+esp_err_t Settings::set(const char* key, int value, bool persist) {
+    return setWith(key, Type::Int, persist, [value](Entry& entry) { entry.number.asInt = value; });
 }
 
 esp_err_t Settings::set(const char* key, float value, bool persist) {
-    Lock lock(mutex_);
-    esp_err_t error = ESP_OK;
-    Entry* entry = entryForSet(key, Type::Float, error);
-    if (entry == nullptr) {
-        return error;
-    }
-    entry->number.asFloat = value;
-    return finishSet(*entry, persist);
+    return setWith(key, Type::Float, persist,
+                   [value](Entry& entry) { entry.number.asFloat = value; });
 }
 
 esp_err_t Settings::set(const char* key, double value, bool persist) {
-    Lock lock(mutex_);
-    esp_err_t error = ESP_OK;
-    Entry* entry = entryForSet(key, Type::Double, error);
-    if (entry == nullptr) {
-        return error;
-    }
-    entry->number.asDouble = value;
-    return finishSet(*entry, persist);
+    return setWith(key, Type::Double, persist,
+                   [value](Entry& entry) { entry.number.asDouble = value; });
 }
 
 esp_err_t Settings::set(const char* key, bool value, bool persist) {
-    Lock lock(mutex_);
-    esp_err_t error = ESP_OK;
-    Entry* entry = entryForSet(key, Type::Bool, error);
-    if (entry == nullptr) {
-        return error;
-    }
-    entry->number.asBool = value;
-    return finishSet(*entry, persist);
+    return setWith(key, Type::Bool, persist,
+                   [value](Entry& entry) { entry.number.asBool = value; });
 }
 
 esp_err_t Settings::set(const char* key, const char* value, bool persist) {
@@ -337,29 +283,17 @@ esp_err_t Settings::set(const char* key, const char* value, bool persist) {
 }
 
 esp_err_t Settings::set(const char* key, const String& value, bool persist) {
-    Lock lock(mutex_);
-    esp_err_t error = ESP_OK;
-    Entry* entry = entryForSet(key, Type::String, error);
-    if (entry == nullptr) {
-        return error;
-    }
-    entry->text = value;
-    return finishSet(*entry, persist);
+    return setWith(key, Type::String, persist, [&value](Entry& entry) { entry.text = value; });
 }
 
 esp_err_t Settings::setBlob(const char* key, const uint8_t* data, size_t size, bool persist) {
-    Lock lock(mutex_);
-    esp_err_t error = ESP_OK;
-    Entry* entry = entryForSet(key, Type::Blob, error);
-    if (entry == nullptr) {
-        return error;
-    }
-    if (data == nullptr) {
-        entry->blob.clear();
-    } else {
-        entry->blob.assign(data, data + size);
-    }
-    return finishSet(*entry, persist);
+    return setWith(key, Type::Blob, persist, [data, size](Entry& entry) {
+        if (data == nullptr) {
+            entry.blob.clear();
+        } else {
+            entry.blob.assign(data, data + size);
+        }
+    });
 }
 
 // ---------- reset, secrets, listing ----------
@@ -371,17 +305,16 @@ esp_err_t Settings::reset(const char* key) {
         report("reset", key, ESP_ERR_NOT_FOUND);
         return ESP_ERR_NOT_FOUND;
     }
-    nvs_handle_t handle = 0;
-    esp_err_t error = nvs_open(namespace_.c_str(), NVS_READWRITE, &handle);
+    NvsHandle nvs(namespace_.c_str(), NVS_READWRITE);
+    esp_err_t error = nvs.error();
     if (error == ESP_OK) {
-        error = nvs_erase_key(handle, key);
+        error = nvs_erase_key(nvs.get(), key);
         if (error == ESP_ERR_NVS_NOT_FOUND) {
             error = ESP_OK; // nothing stored: already at the default
         }
-        if (error == ESP_OK) {
-            error = nvs_commit(handle);
-        }
-        nvs_close(handle);
+    }
+    if (error == ESP_OK) {
+        error = nvs.commit();
     }
     if (error != ESP_OK) {
         report("reset", key, error);
@@ -528,14 +461,13 @@ esp_err_t Settings::loadEntry(nvs_handle_t handle, Entry& entry) const {
 }
 
 esp_err_t Settings::persistEntry(const Entry& entry) const {
-    nvs_handle_t handle = 0;
-    esp_err_t error = nvs_open(namespace_.c_str(), NVS_READWRITE, &handle);
+    const NvsHandle nvs(namespace_.c_str(), NVS_READWRITE);
+    esp_err_t error = nvs.error();
     if (error == ESP_OK) {
-        error = saveEntry(handle, entry);
-        if (error == ESP_OK) {
-            error = nvs_commit(handle);
-        }
-        nvs_close(handle);
+        error = saveEntry(nvs.get(), entry);
+    }
+    if (error == ESP_OK) {
+        error = nvs.commit();
     }
     if (error != ESP_OK) {
         report("save", entry.key.c_str(), error);
@@ -557,26 +489,22 @@ esp_err_t Settings::save(const char* key) {
 
 esp_err_t Settings::saveAll() {
     Lock lock(mutex_);
-    nvs_handle_t handle = 0;
-    esp_err_t error = nvs_open(namespace_.c_str(), NVS_READWRITE, &handle);
-    if (error != ESP_OK) {
-        report("open", namespace_.c_str(), error);
-        return error;
+    const NvsHandle nvs(namespace_.c_str(), NVS_READWRITE);
+    if (nvs.error() != ESP_OK) {
+        report("open", namespace_.c_str(), nvs.error());
+        return nvs.error();
     }
     for (const Entry& entry : entries_) {
-        error = saveEntry(handle, entry);
+        const esp_err_t error = saveEntry(nvs.get(), entry);
         if (error != ESP_OK) {
             report("save", entry.key.c_str(), error);
-            break;
+            return error;
         }
     }
-    if (error == ESP_OK) {
-        error = nvs_commit(handle);
-        if (error != ESP_OK) {
-            report("commit", namespace_.c_str(), error);
-        }
+    const esp_err_t error = nvs.commit();
+    if (error != ESP_OK) {
+        report("commit", namespace_.c_str(), error);
     }
-    nvs_close(handle);
     return error;
 }
 
@@ -587,34 +515,29 @@ esp_err_t Settings::load(const char* key) {
         report("load", key, ESP_ERR_NOT_FOUND);
         return ESP_ERR_NOT_FOUND;
     }
-    nvs_handle_t handle = 0;
-    esp_err_t error = nvs_open(namespace_.c_str(), NVS_READWRITE, &handle);
-    if (error != ESP_OK) {
-        report("open", namespace_.c_str(), error);
-        return error;
+    const NvsHandle nvs(namespace_.c_str(), NVS_READWRITE);
+    if (nvs.error() != ESP_OK) {
+        report("open", namespace_.c_str(), nvs.error());
+        return nvs.error();
     }
-    error = loadEntry(handle, *entry);
-    nvs_close(handle);
-    return error;
+    return loadEntry(nvs.get(), *entry);
 }
 
 esp_err_t Settings::loadAll() {
     Lock lock(mutex_);
-    nvs_handle_t handle = 0;
-    esp_err_t error = nvs_open(namespace_.c_str(), NVS_READWRITE, &handle);
-    if (error != ESP_OK) {
-        report("open", namespace_.c_str(), error);
-        return error;
+    const NvsHandle nvs(namespace_.c_str(), NVS_READWRITE);
+    if (nvs.error() != ESP_OK) {
+        report("open", namespace_.c_str(), nvs.error());
+        return nvs.error();
     }
     esp_err_t result = ESP_OK;
     for (Entry& entry : entries_) {
-        error = loadEntry(handle, entry);
-        if (error != ESP_OK && error != ESP_ERR_NVS_NOT_FOUND) {
+        const esp_err_t error = loadEntry(nvs.get(), entry);
+        if (error != ESP_OK && error != ESP_ERR_NVS_NOT_FOUND) { // not stored yet: the default
             report("load", entry.key.c_str(), error);
             result = error;
         }
     }
-    nvs_close(handle);
     return result;
 }
 

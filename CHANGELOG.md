@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.7.1
+
+No change in behaviour: the same pages, API and stored settings.
+
+### Changed
+
+- Code restructured for readability. `WebUi` was a single file of 1000 lines; the web console
+  (`WebConsole`) and the upload on the update page (`FirmwareUpload`) are classes of their own,
+  the JSON answers about the device and the settings forms have files of their own
+  (`WebUiStatus.cpp`, `WebUiForms.cpp`). The README lists where each part is.
+- The keys of the library's stored settings are named in one place, `pu/SettingsKeys.h`, instead
+  of as text in several files. `WebUi::kAdminPasswordKey` stays.
+- `Settings`: the six `define()` and six `set()` overloads share one body each; NVS namespaces
+  are opened through `NvsHandle`, which closes them again on every path.
+- `Memory`: changing an entry is split by whether the firmware defines it; writing an entry the
+  firmware does not define is shared between changing and adding.
+- `Page`: the page layout and the live values are written by the same code, instead of the
+  layout parsing the values' JSON back in.
+- CI fails when the library's code produces a compiler warning at
+  `-Wall -Wextra -Wdouble-promotion`.
+
 ## 2.7.0
 
 ### Added

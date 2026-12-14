@@ -2,19 +2,21 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <esp_idf_version.h>
 #include <nvs.h>
 #include <nvs_flash.h>
 #include <vector>
 
 #include "Numbers.h"
+#include "NvsHandle.h"
 #include "Settings.h"
+#include "SettingsKeys.h"
 
 namespace pu {
 
 namespace {
-const char kAreasKey[] = "memAreas"; // areas created on the memory page, comma-separated
-const size_t kMaxName = 15;          // NVS limit for keys and namespaces
+const size_t kMaxName = 15; // NVS limit for keys and namespaces
 const size_t kMaxText = 1000;
 const size_t kBlobPreview = 48; // bytes of a data entry shown as hex
 
@@ -132,17 +134,111 @@ bool parseBool(const String& text, bool& out) {
 
 /// Opens `area` for writing, runs `write`, commits.
 template <typename Write> esp_err_t writeRaw(const String& area, Write write) {
-    nvs_handle_t handle = 0;
-    esp_err_t error = nvs_open(area.c_str(), NVS_READWRITE, &handle);
-    if (error != ESP_OK) {
-        return error;
-    }
-    error = write(handle);
+    const NvsHandle nvs(area.c_str(), NVS_READWRITE);
+    esp_err_t error = nvs.error();
     if (error == ESP_OK) {
-        error = nvs_commit(handle);
+        error = write(nvs.get());
     }
-    nvs_close(handle);
+    if (error == ESP_OK) {
+        error = nvs.commit();
+    }
     return error;
+}
+
+/// Size of a stored blob, 0 if there is none.
+size_t blobSize(const String& area, const char* key) {
+    const NvsHandle nvs(area.c_str(), NVS_READONLY);
+    size_t size = 0;
+    if (nvs.error() == ESP_OK) {
+        nvs_get_blob(nvs.get(), key, nullptr, &size);
+    }
+    return size;
+}
+
+/// Whether `value` can be written as `type` (a type name of writeStored()).
+bool fitsType(const char* type, const String& value) {
+    int32_t whole = 0;
+    double number = 0.0;
+    bool flag = false;
+    if (strcmp(type, "int") == 0) {
+        return parseWhole(value, whole);
+    }
+    if (strcmp(type, "float") == 0 || strcmp(type, "double") == 0) {
+        return parseNumber(value.c_str(), number);
+    }
+    if (strcmp(type, "bool") == 0) {
+        return parseBool(value, flag);
+    }
+    return true; // text
+}
+
+/// The HTTP status for the result of a write, with the message for the user.
+int writeResult(esp_err_t error, const char* done, String& message) {
+    message = error == ESP_OK ? done : esp_err_to_name(error);
+    return error == ESP_OK ? 200 : 500;
+}
+
+/// Writes `value` to an entry no Settings object defines, the way pu::Settings stores `type`
+/// ("int", "float", "double", "bool" or "text"), so that a firmware defining it later reads it.
+int writeStored(const String& area, const String& key, const String& type, const String& value,
+                const char* done, String& message) {
+    const char* name = key.c_str();
+    esp_err_t error = ESP_FAIL;
+    if (type == "int") {
+        int32_t whole = 0;
+        if (!parseWhole(value, whole)) {
+            message = "a whole number is needed";
+            return 400;
+        }
+        error = writeRaw(area, [&](nvs_handle_t h) { return nvs_set_i32(h, name, whole); });
+    } else if (type == "float" || type == "double") {
+        double number = 0.0;
+        if (!parseNumber(value.c_str(), number)) {
+            message = "a number is needed";
+            return 400;
+        }
+        const float single = static_cast<float>(number);
+        error = type == "float"
+                    ? writeRaw(area,
+                               [&](nvs_handle_t h) {
+                                   return nvs_set_blob(h, name, &single, sizeof(single));
+                               })
+                    : writeRaw(area, [&](nvs_handle_t h) {
+                          return nvs_set_blob(h, name, &number, sizeof(number));
+                      });
+    } else if (type == "bool") {
+        bool flag = false;
+        if (!parseBool(value, flag)) {
+            message = "on or off is needed";
+            return 400;
+        }
+        error = writeRaw(area, [&](nvs_handle_t h) { return nvs_set_u8(h, name, flag ? 1 : 0); });
+    } else if (type == "text") {
+        error = writeRaw(area, [&](nvs_handle_t h) { return nvs_set_str(h, name, value.c_str()); });
+    } else {
+        message = "unknown type";
+        return 400;
+    }
+    return writeResult(error, done, message);
+}
+
+/// The type name writeStored() uses for an entry as it is stored, or nullptr if it cannot be
+/// changed here (data, or a kind pu::Settings never writes).
+const char* storedTypeName(const String& area, const Stored& item) {
+    switch (item.type) {
+    case NVS_TYPE_I32:
+        return "int";
+    case NVS_TYPE_U8:
+        return "bool";
+    case NVS_TYPE_STR:
+        return "text";
+    case NVS_TYPE_BLOB: {
+        const size_t size = blobSize(area, item.key.c_str());
+        return size == sizeof(float) ? "float" : size == sizeof(double) ? "double" : nullptr;
+    }
+    default:
+        return nullptr;
+    }
 }
 
 /// Describes an entry that no Settings object defines, read straight from NVS.
@@ -248,12 +344,12 @@ void describeDefined(const Settings::EntryView& view, JsonObject entry) {
 } // namespace
 
 void Memory::defineSettings(Settings& library) {
-    library.define(kAreasKey, "");
+    library.define(keys::kMemoryAreas, "");
 }
 
 std::vector<String> Memory::ownAreas() const {
     std::vector<String> areas;
-    const String list = library_->getString(kAreasKey);
+    const String list = library_->getString(keys::kMemoryAreas);
     int start = 0;
     while (start < static_cast<int>(list.length())) {
         int end = list.indexOf(',', start);
@@ -317,8 +413,8 @@ void Memory::describe(JsonDocument& doc) const {
             });
         }
 
-        nvs_handle_t handle = 0;
-        if (nvs_open(name.c_str(), NVS_READONLY, &handle) != ESP_OK) {
+        const NvsHandle nvs(name.c_str(), NVS_READONLY);
+        if (nvs.error() != ESP_OK) {
             continue; // nothing stored in this area yet
         }
         for (const Stored& item : stored) {
@@ -334,9 +430,8 @@ void Memory::describe(JsonDocument& doc) const {
             entry["stored"] = true;
             entry["defined"] = false;
             entry["secret"] = false;
-            describeRaw(handle, item, entry);
+            describeRaw(nvs.get(), item, entry);
         }
-        nvs_close(handle);
     }
 }
 
@@ -350,92 +445,72 @@ int Memory::set(const String& area, const String& key, const String& value, Stri
         return 400;
     }
     Settings* settings = Settings::forNamespace(area.c_str());
-    Settings::Type type = Settings::Type::Int;
-    if (settings != nullptr && settings->typeOf(key.c_str(), type)) {
-        esp_err_t error = ESP_FAIL;
-        int32_t whole = 0;
-        double number = 0.0;
-        bool flag = false;
-        switch (type) {
-        case Settings::Type::Int:
-            if (!parseWhole(value, whole)) {
-                message = "a whole number is needed";
-                return 400;
-            }
-            error = settings->set(key.c_str(), static_cast<int>(whole));
-            break;
-        case Settings::Type::Float:
-        case Settings::Type::Double:
-            if (!parseNumber(value.c_str(), number)) {
-                message = "a number is needed";
-                return 400;
-            }
-            error = type == Settings::Type::Float
-                        ? settings->set(key.c_str(), static_cast<float>(number))
-                        : settings->set(key.c_str(), number);
-            break;
-        case Settings::Type::Bool:
-            if (!parseBool(value, flag)) {
-                message = "on or off is needed";
-                return 400;
-            }
-            error = settings->set(key.c_str(), flag);
-            break;
-        case Settings::Type::String:
-            error = settings->set(key.c_str(), value);
-            break;
-        default:
-            message = "data entries cannot be changed here";
-            return 400;
-        }
-        message = error == ESP_OK ? "saved" : esp_err_to_name(error);
-        return error == ESP_OK ? 200 : 500;
+    if (settings != nullptr && settings->contains(key.c_str())) {
+        return setDefined(*settings, key, value, message);
     }
-
-    // not defined by the firmware: write with the type it is stored with
+    // Not defined by the firmware: written with the type it is stored with
     const std::vector<Stored> stored = storedIn(area.c_str());
     const Stored* item = findStored(stored, key);
     if (item == nullptr) {
         message = "no such entry";
         return 404;
     }
-    int32_t whole = 0;
-    double number = 0.0;
-    bool flag = false;
-    esp_err_t error = ESP_FAIL;
-    const char* name = key.c_str();
-    if (item->type == NVS_TYPE_I32 && parseWhole(value, whole)) {
-        error = writeRaw(area, [&](nvs_handle_t h) { return nvs_set_i32(h, name, whole); });
-    } else if (item->type == NVS_TYPE_U8 && parseBool(value, flag)) {
-        error = writeRaw(area, [&](nvs_handle_t h) { return nvs_set_u8(h, name, flag ? 1 : 0); });
-    } else if (item->type == NVS_TYPE_STR) {
-        error = writeRaw(area, [&](nvs_handle_t h) { return nvs_set_str(h, name, value.c_str()); });
-    } else if (item->type == NVS_TYPE_BLOB && parseNumber(value.c_str(), number)) {
-        nvs_handle_t handle = 0;
-        size_t size = 0;
-        if (nvs_open(area.c_str(), NVS_READONLY, &handle) == ESP_OK) {
-            nvs_get_blob(handle, name, nullptr, &size);
-            nvs_close(handle);
-        }
-        const float single = static_cast<float>(number);
-        if (size == sizeof(float)) {
-            error = writeRaw(area, [&](nvs_handle_t h) {
-                return nvs_set_blob(h, name, &single, sizeof(single));
-            });
-        } else if (size == sizeof(double)) {
-            error = writeRaw(area, [&](nvs_handle_t h) {
-                return nvs_set_blob(h, name, &number, sizeof(number));
-            });
-        } else {
-            message = "data entries cannot be changed here";
-            return 400;
-        }
-    } else {
+    const char* type = storedTypeName(area, *item);
+    if (type == nullptr) {
+        message = "data entries cannot be changed here";
+        return 400;
+    }
+    if (!fitsType(type, value)) {
         message = "the value does not fit the type of this entry";
         return 400;
     }
-    message = error == ESP_OK ? "saved" : esp_err_to_name(error);
-    return error == ESP_OK ? 200 : 500;
+    return writeStored(area, key, type, value, "saved", message);
+}
+
+int Memory::setDefined(Settings& settings, const String& key, const String& value,
+                       String& message) {
+    Settings::Type type = Settings::Type::Int;
+    settings.typeOf(key.c_str(), type);
+    const char* name = key.c_str();
+    esp_err_t error = ESP_FAIL;
+    switch (type) {
+    case Settings::Type::Int: {
+        int32_t whole = 0;
+        if (!parseWhole(value, whole)) {
+            message = "a whole number is needed";
+            return 400;
+        }
+        error = settings.set(name, static_cast<int>(whole));
+        break;
+    }
+    case Settings::Type::Float:
+    case Settings::Type::Double: {
+        double number = 0.0;
+        if (!parseNumber(value.c_str(), number)) {
+            message = "a number is needed";
+            return 400;
+        }
+        error = type == Settings::Type::Float ? settings.set(name, static_cast<float>(number))
+                                              : settings.set(name, number);
+        break;
+    }
+    case Settings::Type::Bool: {
+        bool flag = false;
+        if (!parseBool(value, flag)) {
+            message = "on or off is needed";
+            return 400;
+        }
+        error = settings.set(name, flag);
+        break;
+    }
+    case Settings::Type::String:
+        error = settings.set(name, value);
+        break;
+    default:
+        message = "data entries cannot be changed here";
+        return 400;
+    }
+    return writeResult(error, "saved", message);
 }
 
 int Memory::reset(const String& area, const String& key, String& message) {
@@ -467,7 +542,7 @@ int Memory::reset(const String& area, const String& key, String& message) {
                 list += (list.isEmpty() ? "" : ",") + own;
             }
         }
-        library_->set(kAreasKey, list);
+        library_->set(keys::kMemoryAreas, list);
     }
     message = "deleted";
     return 200;
@@ -500,46 +575,18 @@ int Memory::add(const String& area, const String& key, const String& type, const
         return 400;
     }
 
-    int32_t whole = 0;
-    double number = 0.0;
-    bool flag = false;
-    const char* name = key.c_str();
-    esp_err_t error = ESP_FAIL;
-    if (type == "int") {
-        if (!parseWhole(value, whole)) {
-            message = "a whole number is needed";
-            return 400;
-        }
-        error = writeRaw(area, [&](nvs_handle_t h) { return nvs_set_i32(h, name, whole); });
-    } else if (type == "float") {
-        if (!parseNumber(value.c_str(), number)) {
-            message = "a number is needed";
-            return 400;
-        }
-        const float single = static_cast<float>(number);
-        error = writeRaw(
-            area, [&](nvs_handle_t h) { return nvs_set_blob(h, name, &single, sizeof(single)); });
-    } else if (type == "bool") {
-        if (!parseBool(value, flag)) {
-            message = "on or off is needed";
-            return 400;
-        }
-        error = writeRaw(area, [&](nvs_handle_t h) { return nvs_set_u8(h, name, flag ? 1 : 0); });
-    } else if (type == "text") {
-        error = writeRaw(area, [&](nvs_handle_t h) { return nvs_set_str(h, name, value.c_str()); });
-    } else {
-        message = "unknown type";
+    if (type == "double") {
+        message = "unknown type"; // the page offers float, the type pu::Settings uses most
         return 400;
     }
-    if (error != ESP_OK) {
-        message = esp_err_to_name(error);
-        return 500;
+    const int code = writeStored(area, key, type, value, "added", message);
+    if (code != 200) {
+        return code;
     }
     if (!listed) {
-        String list = library_->getString(kAreasKey);
-        library_->set(kAreasKey, list.isEmpty() ? area : list + "," + area);
+        String list = library_->getString(keys::kMemoryAreas);
+        library_->set(keys::kMemoryAreas, list.isEmpty() ? area : list + "," + area);
     }
-    message = "added";
     return 200;
 }
 

@@ -34,7 +34,7 @@ Add the library to your project's `platformio.ini`. Its dependencies are install
 platform = espressif32
 board = esp32dev
 framework = arduino
-lib_deps = https://github.com/Cameloah/ProjectUtils-esp32.git#v2.7.0
+lib_deps = https://github.com/Cameloah/ProjectUtils-esp32.git#v2.7.1
 ; TLS, web server and web console need more room than the default app partition offers
 board_build.partitions = min_spiffs.csv
 ```
@@ -484,6 +484,28 @@ Other changes in behaviour are listed in the [changelog](CHANGELOG.md).
 
 Coding conventions are enforced by tools rather than described here: formatting by
 `clang-format`, naming and bug-prone patterns by `clang-tidy` and `cppcheck`, Python by `ruff`.
+The library's own code builds without warnings at `-Wall -Wextra -Wdouble-promotion`; CI
+fails on any.
+
+Where things are, in `src/pu/`:
+
+| Part | Files |
+|---|---|
+| Wiring of the modules, `ProjectUtils` | `../ProjectUtils.h/.cpp` |
+| WiFi, setup access point, static address | `WifiManager`, `ApPolicy.h`, `Ipv4.h`, `Hostname.h` |
+| Stored settings | `Settings`, `NvsHandle.h`; the library's keys in `SettingsKeys.h` |
+| Web server: login, routes, project pages | `WebUi.cpp` |
+| JSON answers about the device | `WebUiStatus.cpp` |
+| Settings and update forms | `WebUiForms.cpp` |
+| Pages declared in C++ | `Page`, `HoldState.h`, `Numbers.h` |
+| Memory page | `Memory` |
+| Web console | `WebConsole` (browser side), `Console` (Serial replacement), `ByteQueue.h`, `LineQueue.h` |
+| Firmware updates | `GithubUpdater`, `FirmwareUpload` (update page), `OtaService` (ArduinoOTA) |
+| Log and time | `RamLog`, `RingLog.h`, `Clock` |
+
+The logic that needs no hardware is in headers of its own and tested on the host
+(`test/test_native`): `ApPolicy`, `ByteQueue`, `LineQueue`, `HoldState`, `Hostname`, `Ipv4`,
+`Numbers`, `RingLog` and `Semver`.
 
 ```sh
 uv tool install platformio          # or: pipx install platformio
@@ -503,7 +525,11 @@ python3 scripts/run_clang_tidy.py
 WiFi: all pages and the JSON API, the home page elements, web console, network search, firmware
 upload, the memory page, and (optionally) restarts, stored settings and the admin login. It cannot run on GitHub Actions; run it before a release.
 
-Flash the example once over USB and connect the board to your WiFi. From then on:
+Flash the example once over USB and connect the board to your WiFi. (Some small ESP32-S3
+boards, such as the Super Mini, only join a network at reduced transmit power: call
+`WiFi.setTxPower(WIFI_POWER_8_5dBm)` on `ARDUINO_EVENT_WIFI_STA_START` in a local copy of the
+example. The console tests need a good connection; they fail on a link that loses packets.)
+From then on:
 
 ```sh
 alias devtest='uv run --no-project --with-requirements integration/requirements.txt pytest integration'
