@@ -50,6 +50,16 @@ Widget& Widget::max(double value) {
     return *this;
 }
 
+Widget& Widget::min(std::function<double()> getter) {
+    minGetter_ = std::move(getter);
+    return *this;
+}
+
+Widget& Widget::max(std::function<double()> getter) {
+    maxGetter_ = std::move(getter);
+    return *this;
+}
+
 Widget& Widget::step(double value) {
     hasStep_ = true;
     step_ = value;
@@ -310,6 +320,19 @@ void Page::sample() {
             widget.visibleSample_ = visible;
             widget.enabledSample_ = enabled;
         }
+        if (widget.minGetter_ || widget.maxGetter_) {
+            NumberRange range = widget.range_;
+            if (widget.minGetter_) {
+                range.hasMin = true;
+                range.min = widget.minGetter_();
+            }
+            if (widget.maxGetter_) {
+                range.hasMax = true;
+                range.max = widget.maxGetter_();
+            }
+            std::lock_guard<std::mutex> lock(mutex_);
+            widget.range_ = range;
+        }
     }
 }
 
@@ -343,7 +366,12 @@ int Page::setNumber(size_t index, const String& text, String& message) {
         message = "not a number";
         return 400;
     }
-    if (!widget.range_.contains(value)) {
+    NumberRange range;
+    {
+        std::lock_guard<std::mutex> lock(mutex_); // sample() updates bounds that follow a getter
+        range = widget.range_;
+    }
+    if (!range.contains(value)) {
         message = "value is outside the allowed range";
         return 400;
     }
@@ -579,6 +607,7 @@ void Page::addValues(JsonDocument& doc) {
     JsonArray values = doc["values"].to<JsonArray>();
     JsonArray hidden = doc["hidden"].to<JsonArray>();
     JsonArray disabled = doc["disabled"].to<JsonArray>();
+    JsonArray ranges = doc["ranges"].to<JsonArray>();
     std::lock_guard<std::mutex> lock(mutex_);
     for (size_t index = 0; index < widgets_.size(); ++index) {
         const Widget& widget = widgets_[index];
@@ -588,6 +617,19 @@ void Page::addValues(JsonDocument& doc) {
         }
         if (!widget.enabledSample_) {
             disabled.add(index);
+        }
+        if (widget.minGetter_ || widget.maxGetter_) {
+            JsonArray item = ranges.add<JsonArray>();
+            item.add(index);
+            const auto addBound = [&item](bool has, double bound) {
+                if (has) {
+                    item.add(bound);
+                } else {
+                    item.add(nullptr);
+                }
+            };
+            addBound(widget.range_.hasMin, widget.range_.min);
+            addBound(widget.range_.hasMax, widget.range_.max);
         }
     }
 }
@@ -611,11 +653,16 @@ String Page::layoutJson() {
         if (!widget.unit_.isEmpty()) {
             item["unit"] = widget.unit_;
         }
-        if (widget.range_.hasMin) {
-            item["min"] = widget.range_.min;
+        NumberRange range;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            range = widget.range_;
         }
-        if (widget.range_.hasMax) {
-            item["max"] = widget.range_.max;
+        if (range.hasMin) {
+            item["min"] = range.min;
+        }
+        if (range.hasMax) {
+            item["max"] = range.max;
         }
         if (widget.hasStep_) {
             item["step"] = widget.step_;

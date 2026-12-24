@@ -25,6 +25,11 @@ class Widget {
     Widget& unit(const char* text);
     Widget& min(double value);
     Widget& max(double value);
+    /// Bound that follows your program, such as a limit the user sets elsewhere on the page.
+    /// Read like a live value: the page moves its slider or field to the new bound within about
+    /// a second, and the device refuses values outside it.
+    Widget& min(std::function<double()> getter);
+    Widget& max(std::function<double()> getter);
     Widget& step(double value);
     Widget& color(Color value);
     /// Digits after the decimal point of a live number (default 2).
@@ -83,6 +88,8 @@ class Widget {
     std::function<void()> onChange_;
     std::function<bool()> visibleWhen_;
     std::function<bool()> enabledWhen_;
+    std::function<double()> minGetter_;
+    std::function<double()> maxGetter_;
 
     // Latest values taken from the getters by Page::loop(), served to the browser.
     double numberSample_ = 0.0;
@@ -151,8 +158,9 @@ class Page {
     void loop();
     /// {"title": ..., "widgets": [...], "values": [...]}
     String layoutJson();
-    /// {"values": [...], "hidden": [...], "disabled": [...]}: one value per widget (null where a
-    /// widget has no value), and the positions of the widgets hidden or disabled right now.
+    /// {"values": [...], "hidden": [...], "disabled": [...], "ranges": [...]}: one value per widget
+    /// (null where a widget has no value), the positions of the widgets hidden or disabled right
+    /// now, and [position, min, max] of each widget whose bounds follow a getter (null: none).
     String valuesJson();
     /// Applies a browser action. Returns the HTTP status and fills `message` on failure.
     int handleAction(size_t index, const String& action, const String* value, String& message);

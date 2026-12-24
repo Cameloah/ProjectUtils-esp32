@@ -34,7 +34,7 @@ Add the library to your project's `platformio.ini`. Its dependencies are install
 platform = espressif32
 board = esp32dev
 framework = arduino
-lib_deps = https://github.com/Cameloah/ProjectUtils-esp32.git#v2.7.1
+lib_deps = https://github.com/Cameloah/ProjectUtils-esp32.git#v2.8.0
 ; TLS, web server and web console need more room than the default app partition offers
 board_build.partitions = min_spiffs.csv
 ```
@@ -196,6 +196,14 @@ void buildHomePage() {
 
 Details chain onto any element: `.unit("L")`, `.min()`, `.max()`, `.step()`, `.decimals()`,
 `.color(pu::Color::Red)`, `.onChange(callback)`.
+
+`.min()` and `.max()` also take a getter, for a bound that changes while the page is open, such
+as a limit set by another input. The page moves the slider or field to the new bound within
+about a second, and the device refuses values outside it:
+
+```cpp
+home.slider(config, "range", "Range").min(1).max([]() { return config.getFloat("max-range"); });
+```
 
 Elements can depend on the state of your program. `.visibleWhen(condition)` shows an element
 only while `condition` returns true, `.enabledWhen(condition)` greys it out otherwise. On a
