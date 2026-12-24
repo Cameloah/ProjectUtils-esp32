@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.8.0
+
+### Added
+
+- `Widget::min(getter)` and `Widget::max(getter)`: a number field's or slider's bound can follow
+  the program, for example a limit set by another input on the same page. The bounds are read
+  like live values and sent with them (`"ranges"` in `/api/pu/page/values`); the page applies
+  them within about a second, and the device refuses values outside the current bounds.
+
 ## 2.7.1
 
 No change in behaviour: the same pages, API and stored settings.

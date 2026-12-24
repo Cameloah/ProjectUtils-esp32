@@ -987,6 +987,7 @@ static const char kWebPageHtml[] PROGMEM = R"PUWEB(<!DOCTYPE html>
   const content = document.getElementById("content");
   const updaters = []; // per widget: function(value) that shows a value coming from the device
   const elements = []; // per widget: its element (for a section: the whole group), to hide or disable it
+  const rangers = []; // per widget with bounds: function(min, max) that applies new bounds from the device
   const fail = (error) => pu.toast(error.message, true);
 
   function send(index, action, value) {
@@ -1028,12 +1029,23 @@ static const char kWebPageHtml[] PROGMEM = R"PUWEB(<!DOCTYPE html>
     });
   }
 
+  // Bounds that follow the device's state (null: no bound).
+  function setBounds(input, min, max) {
+    if (min !== null) {
+      input.min = min;
+    }
+    if (max !== null) {
+      input.max = max;
+    }
+  }
+
   // Builders return an element plus where it belongs: a tile, a row of the panel, or a
   // button that shares one line with its neighbours.
   const builders = {
     number(widget, index) {
       const input = pu.el("input", { type: "number", step: "any" });
       range(input, widget);
+      rangers[index] = (min, max) => setBounds(input, min, max);
       return ["row", row(widget, bindInput(input, index, () => input.value), input)];
     },
     text(widget, index) {
@@ -1082,6 +1094,9 @@ static const char kWebPageHtml[] PROGMEM = R"PUWEB(<!DOCTYPE html>
       });
       updaters[index] = (value) => {
         if (!dragging) { input.value = value; shown.textContent = input.value; }
+      };
+      rangers[index] = (min, max) => {
+        if (!dragging) { setBounds(input, min, max); }
       };
       return ["row", row(widget, input, shown)];
     },
@@ -1230,6 +1245,12 @@ static const char kWebPageHtml[] PROGMEM = R"PUWEB(<!DOCTYPE html>
   }
 
   function showValues(result) {
+    // Bounds first: a slider clamps a value outside its old bounds
+    (result.ranges || []).forEach(([index, min, max]) => {
+      if (rangers[index]) {
+        rangers[index](min, max);
+      }
+    });
     result.values.forEach((value, index) => {
       if (updaters[index] && value !== null) {
         updaters[index](value);
